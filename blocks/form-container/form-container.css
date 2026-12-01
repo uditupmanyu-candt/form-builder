@@ -1,17 +1,44 @@
 /* form-container — shared frame for all form components (components/*.css hold the rest) */
+
+/* All values the block and its components need are defined here, mapped to this site's
+   dark theme (styles/styles.css). Nothing relies on tokens from other blocks: the `form`
+   block's CSS redefines --border-color on :root and styles `main .form-container`
+   (its own section class), so neither may leak in. */
 .form-container {
-  --fc-bg: var(--background-color);
-  --fc-fg: var(--text-color);
-  --fc-muted: var(--text-color-subtle);
-  --fc-field-bg: var(--background-color);
-  --fc-field-border: var(--border-color);
-  --fc-option-bg: var(--light-color);
-  --fc-accent: var(--accent-color);
-  --fc-error: #b3261e;
-  --fc-radius: var(--border-radius-sm);
+  --gap-xs: 4px;
+  --gap-sm: 8px;
+  --gap-md: 16px;
+  --gap-lg: 24px;
+  --gap-xl: 32px;
+  --gap-2xl: 48px;
+  --transition-fast: 0.2s ease;
+  --button-padding: 14px 22px;
+  --button-font-family: "Graphik Semibold", "Graphik Semibold Fallback", tahoma, arial, sans-serif;
+  --button-font-size: 18px;
+  --button-font-weight: 400;
+  --button-letter-spacing: 0;
+  --button-border-radius: 12px;
+  --button-transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+  --btn-shadow: transparent;
+  --fc-bg: var(--background-color, #000);
+  --fc-fg: var(--text-color, #fff);
+  --fc-muted: #c4c4c4;
+  --fc-field-bg: var(--background-color, #000);
+  --fc-field-border: #818a91;
+  --fc-option-bg: var(--usta-dark-panel, #2d2d2d);
+  --fc-accent: var(--usta-lime, #cfff05);
+  --fc-on-accent: #000;
+  --fc-error: #ff7a66;
+  --fc-radius: 4px;
   --fc-gap: var(--gap-lg);
 
   color: var(--fc-fg);
+}
+
+/* the `form` block's CSS paints `main .form-container` white (meant for its section) */
+main .form-container.block {
+  padding: 0;
+  background-color: transparent;
 }
 
 .form-container .fc-form + .fc-form {

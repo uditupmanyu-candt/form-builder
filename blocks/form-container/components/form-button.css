@@ -22,7 +22,7 @@
   font-weight: var(--button-font-weight);
   letter-spacing: var(--button-letter-spacing);
   text-transform: uppercase;
-  color: #fff;
+  color: var(--fc-on-accent);
   background: var(--fc-accent);
   border: 2px solid var(--fc-accent);
   border-radius: var(--button-border-radius);
