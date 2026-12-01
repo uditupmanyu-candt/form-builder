@@ -1,0 +1,9 @@
+/* form text — the shared control look lives in form-container.css; text-only tweaks here */
+.form-container .fc-text input::placeholder {
+  color: var(--fc-muted);
+  opacity: 1;
+}
+
+.form-container .fc-text input[type='number'] {
+  appearance: textfield;
+}
