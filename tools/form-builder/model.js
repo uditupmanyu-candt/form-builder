@@ -425,13 +425,14 @@ export function serialize(wb, columns = {}) {
   return out;
 }
 
-/** Deep, key-order-insensitive equality of two workbooks' content (for conflict checks). */
+/** Equality of two workbooks' content, ignoring key order and blank placeholder rows. */
 export function sameContent(a, b) {
   const norm = (wb) => {
     const tabs = {};
     Object.keys(wb || {}).filter((k) => !k.startsWith(':') && Array.isArray(wb[k]?.data)).sort()
       .forEach((k) => {
-        tabs[k] = wb[k].data.map((r) => Object.keys(r).sort().map((c) => [c, String(r[c] ?? '')]));
+        tabs[k] = wb[k].data.filter((r) => !isBlankRow(r))
+          .map((r) => Object.keys(r).sort().map((c) => [c, String(r[c] ?? '')]));
       });
     return JSON.stringify(tabs);
   };

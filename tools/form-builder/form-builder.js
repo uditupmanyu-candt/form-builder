@@ -509,7 +509,7 @@ const typeOf = (node) => {
 const labelOf = (node) => {
   if (node.type === 'broken') return node.id || '(no ID)';
   const t = TYPES[node.kind];
-  return text(node.row[t.labelCol]) || text(node.row[t.nameCol]) || node.id;
+  return text(node.row[t.labelCol]) || text(node.row[t.nameCol]) || text(node.row['Aria Label']) || node.id;
 };
 /** The data name the block gives a field (what Show-when rules refer to). */
 const dataName = (node) => {

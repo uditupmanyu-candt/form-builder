@@ -14,6 +14,7 @@ const LIST = 'https://admin.da.live/list';
 export const FORMS_FOLDER = '/drafts/udit/form';
 
 export const STARTERS = [
+  { id: 'blank', label: 'Blank', description: 'An empty form. Add fields, sections and a button with + Add.' },
   { id: 'contact', label: 'Contact', description: 'Name, email, topic, message; phone and call-back day when "Phone" is chosen.' },
   { id: 'registration', label: 'Registration', description: 'Attendee details, in-person or virtual, travel, sessions, age check.' },
   { id: 'survey', label: 'Survey', description: 'Rating with follow-up questions, plus newsletter preferences.' },
@@ -25,7 +26,35 @@ export const TAB_COLUMNS = {
   order: ['Container', 'Component', 'ID', 'Desktop Cols', 'Tablet Cols', 'Mobile Cols'],
 };
 
+const SHEET_TABS = ['form-container', 'form-text', 'form-dropdown', 'form-options', 'form-date', 'form-button', 'order'];
+const NOT_CONNECTED = 'This form is not connected yet: entries are not sent anywhere.';
+
+/** A completely blank form: the 7 tabs, and only the form row itself. */
+export function blankWorkbook() {
+  const wb = {};
+  SHEET_TABS.forEach((t) => {
+    wb[t] = {
+      total: 0, offset: 0, limit: 0, data: [], ':colWidths': [],
+    };
+  });
+  const form = Object.fromEntries(TAB_COLUMNS['form-container'].map((c) => [c, '']));
+  Object.assign(form, {
+    ID: 'form',
+    'Get data from': 'none',
+    'Sign-in Message': NOT_CONNECTED,
+    'Desktop Grid Columns': '12',
+    'Tablet Grid Columns': '12',
+    'Mobile Grid Columns': '12',
+  });
+  wb['form-container'].data.push(form);
+  wb['form-container'].total = 1;
+  wb['form-container'].limit = 1;
+  Object.assign(wb, { ':names': [...SHEET_TABS], ':version': 3, ':type': 'multi-sheet' });
+  return wb;
+}
+
 export async function loadStarter(id) {
+  if (id === 'blank') return blankWorkbook();
   const resp = await fetch(`/tools/form-builder/starters/${id}.json`);
   if (!resp.ok) throw new Error(`Could not load the ${id} starter.`);
   return resp.json();
