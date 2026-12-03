@@ -18,6 +18,11 @@ import {
   keyOf, moveNode, nudgeNode, removeNode, renderMap, sameContent, serialize, text,
 } from './model.js';
 import {
+  checkRules, dataName, dependents, descendants, formOf, operatorsFor, parseRule, removeReferences,
+  renameField, renameValue, ruleFields, summarise, writeRule,
+} from './rules.js';
+import { normaliseOptions } from '../../blocks/form-container/form-utils.js';
+import {
   FORMS_FOLDER, STARTERS, client, connect, fileName, isFormWorkbook, loadStarter,
   normalisePath,
 } from './da.js';
@@ -44,6 +49,7 @@ const state = {
   device: 'Desktop',
   showHidden: false,
   saving: false,
+  problems: [], // rule checker results: [{ key, level, message }]
 };
 
 /* ------------------------------------------------------------------------------------ */
@@ -136,11 +142,48 @@ function schedulePreview() {
   previewTimer = setTimeout(() => { sendRender(); }, 250);
 }
 
+/** Options of dropdowns that load from a shared sheet (fetched once, for rules + checks). */
+const sourceOptions = new Map();
+function loadSource(url) {
+  if (!url || sourceOptions.has(url)) return;
+  sourceOptions.set(url, null);
+  fetch(url).then((r) => (r.ok ? r.json() : null)).then((json) => {
+    sourceOptions.set(url, json ? normaliseOptions(json) : []);
+    runChecks();
+    renderOutline();
+    renderSettings();
+  }).catch(() => sourceOptions.set(url, []));
+}
+
+function runChecks() {
+  if (!state.tree) { state.problems = []; return; }
+  const sources = new Map();
+  state.tree.nodes.forEach((n) => {
+    if (n.kind === 'form-dropdown' && n.row && /^datasource$/i.test(n.row.Source)) {
+      loadSource(text(n.row.Datasource));
+      sources.set(dataName(n), text(n.row.Datasource));
+    }
+  });
+  const optionsFor = (name) => sourceOptions.get(sources.get(name)) || null;
+  state.problems = checkRules(state.tree, { optionsFor });
+}
+const problemsOf = (key) => state.problems.filter((p) => p.key === key);
+
+/** The selected item's rule problems, at the top of the settings panel (kept live while typing). */
+function renderNodeProblems() {
+  const box = ui?.settings.querySelector('.fb-settings-problems');
+  if (!box) return;
+  box.textContent = '';
+  problemsOf(state.selected).forEach((p) => box.append(h('p', { class: `fb-problem fb-problem-${p.level}` }, `⚠ ${p.message}`)));
+}
+
 function changed({ settings = false } = {}) {
   state.tree = buildTree(state.wb);
+  runChecks();
   if (!state.tree.nodes.has(state.selected)) state.selected = '';
   renderOutline();
   if (settings) renderSettings();
+  else renderNodeProblems();
   renderToolbar();
   schedulePreview();
   clearTimeout(backupTimer);
@@ -247,7 +290,7 @@ function renderToolbar() {
   const dirty = isDirty();
   const canSave = state.mode === 'da' && state.wb && dirty && !state.saving;
   ui.toolbar.textContent = '';
-  ui.toolbar.append(
+  ui.toolbar.append(...[
     h('h1', { class: 'fb-title' }, 'Form Builder'),
     h('button', {
       type: 'button', class: 'fb-button', onclick: newFormDialog, title: 'Start a new form from a starter',
@@ -272,7 +315,7 @@ function renderToolbar() {
       onclick: () => save(),
       title: state.mode === 'da' ? 'Save to Document Authoring (Ctrl+S)' : 'Open the builder from Document Authoring to save',
     }, saveLabel()),
-  );
+  ].filter(Boolean));
   if (state.mode !== 'da') status(READ_ONLY);
 }
 
@@ -292,6 +335,7 @@ function show(path, wb, { isNew = false } = {}) {
   else url.searchParams.set('form', path);
   window.history.replaceState(null, '', url);
   state.tree = buildTree(state.wb);
+  runChecks();
   state.selected = state.tree.forms[0]?.key || '';
   ui.banner.hidden = true;
   renderOutline();
@@ -511,12 +555,6 @@ const labelOf = (node) => {
   const t = TYPES[node.kind];
   return text(node.row[t.labelCol]) || text(node.row[t.nameCol]) || text(node.row['Aria Label']) || node.id;
 };
-/** The data name the block gives a field (what Show-when rules refer to). */
-const dataName = (node) => {
-  if (!node.row || !TYPES[node.kind]?.nameCol) return '';
-  if (node.kind === 'form-options') return text(node.row['API Element Name']) || text(node.row['Element name']);
-  return text(node.row[TYPES[node.kind].nameCol]);
-};
 const parentOf = (node) => state.tree.nodes.get(keyOf('form-container', node.parentId));
 
 function select(key, { scroll = true } = {}) {
@@ -595,7 +633,17 @@ function drop(targetKey, zone) {
 
 function nodeRow(node, depth) {
   const flags = [];
-  if (node.row && text(node.row.Conditions)) flags.push(h('span', { class: 'fb-flag', title: `Show when: ${ruleSummary(node.row)}` }, '⚡'));
+  if (node.row && text(node.row.Conditions)) {
+    const summary = summarise(parseRule(node.row), ruleFields(state.tree, node));
+    flags.push(h('span', { class: 'fb-flag', title: `Shown when ${summary}` }, '⚡'));
+  }
+  const issues = problemsOf(node.key);
+  if (issues.length) {
+    flags.push(h('span', {
+      class: `fb-flag ${issues.some((p) => p.level === 'error') ? 'fb-warn' : 'fb-caution'}`,
+      title: issues.map((p) => p.message).join('\n'),
+    }, '⚠'));
+  }
   if (node.row && TYPES[node.kind] && /^(true|yes)$/i.test(text(node.row.Required))) flags.push(h('span', { class: 'fb-flag fb-req', title: 'Required' }, '*'));
   if (node.type === 'broken') flags.push(h('span', { class: 'fb-flag fb-warn', title: node.problem }, '⚠'));
   if (node.implicit) flags.push(h('span', { class: 'fb-flag', title: 'Not listed in the order tab: shown at the end of its parent, full width.' }, '↧'));
@@ -694,23 +742,37 @@ function renderOutline() {
   if (state.tree.orphans.length) {
     ui.outline.append(h('h2', { class: 'fb-outline-sub' }, 'Not placed'), h('ul', { class: 'fb-tree' }, state.tree.orphans.map((n) => nodeTree(n, 0))));
   }
+  if (state.problems.length) {
+    const errors = state.problems.filter((p) => p.level === 'error').length;
+    ui.outline.append(h(
+      'details',
+      { class: 'fb-problems', open: errors > 0 },
+      h('summary', {}, `⚠ ${state.problems.length} rule ${state.problems.length === 1 ? 'problem' : 'problems'}`),
+      h('ul', {}, state.problems.map((p) => h('li', { class: `fb-problem fb-problem-${p.level}` }, h('button', {
+        type: 'button', class: 'fb-link', onclick: () => select(p.key),
+      }, labelOf(state.tree.nodes.get(p.key))), ': ', p.message))),
+    ));
+  }
 }
 
 /* ------------------------------------------------------------------------------------ */
 /* settings                                                                             */
 /* ------------------------------------------------------------------------------------ */
 
-/** Plain-English summary of a Show-when rule, e.g. "role is HEAD or role is ASSISTANT". */
-function ruleSummary(row) {
-  const clauses = String(row.Conditions || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
-    .map((l) => {
-      const m = l.match(/^([\w.[\]-]+)\s*(!=|=)\s*(.*)$/);
-      if (!m) return `⚠ "${l}"`;
-      const [, field, op, value] = m;
-      if (!value) return `${field} ${op === '=' ? 'is empty' : 'is not empty'}`;
-      return `${field} ${op === '=' ? 'is' : 'is not'} ${value}`;
-    });
-  return clauses.join(/^(or|\|\|)$/i.test(text(row['Logical Operator'])) ? ' or ' : ' and ');
+const fresh = (node) => state.tree.nodes.get(node.key) || node;
+const formNodeOf = (node) => formOf(state.tree, fresh(node));
+const isNameCol = (node, col) => node.type === 'field'
+  && (col === TYPES[node.kind]?.nameCol || col === 'API Element Name');
+
+/** After the "Saved as" name changed: point rules at the new name. */
+function followRename(node, before) {
+  const after = dataName(fresh(node));
+  if (!before || !after || before === after) return;
+  const n = renameField(state.tree, formNodeOf(node), before, after);
+  if (n) {
+    changed();
+    status(`Updated ${n} ${n === 1 ? 'rule' : 'rules'} to use "${after}".`, 'ok');
+  }
 }
 
 /** Re-render settings (a select/toggle can change which settings apply), keeping focus. */
@@ -781,17 +843,26 @@ function control(row, f, node) {
         type: 'number', id, value, min: f.min, max: f.max, placeholder: f.placeholder, 'aria-describedby': described, oninput: onText,
       }));
     case 'options':
-      return optionsEditor(row, f, id);
+      return optionsEditor(row, f, id, node);
     case 'rule':
-      return ruleEditor(row, node, id);
-    default:
-      return wrap(h('input', {
+      return ruleBuilder(row, node, id);
+    default: {
+      const input = h('input', {
         type: 'text', id, value, placeholder: f.placeholder, 'aria-describedby': described, oninput: onText,
-      }));
+      });
+      if (node && isNameCol(node, f.col)) {
+        let before = '';
+        input.addEventListener('focus', () => { before = dataName(fresh(node)); });
+        input.addEventListener('change', () => followRename(node, before));
+      }
+      return wrap(input);
+    }
   }
 }
 
-function optionsEditor(row, f, id) {
+function optionsEditor(row, f, id, node) {
+  const effective = (o) => o.value || o.label;
+  const usedBy = (value) => dependents(state.tree, formNodeOf(node), dataName(fresh(node)), value);
   const parse = () => String(row[f.col] || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
     .map((l) => {
       const at = l.lastIndexOf('|');
@@ -820,23 +891,41 @@ function optionsEditor(row, f, id) {
         write(true);
         draw();
       };
+      // the saved value is what rules test: keep them pointing at it when it changes
+      let before = '';
+      const rememberValue = () => { before = effective(o); };
+      const follow = () => {
+        const after = effective(o);
+        const n = renameValue(state.tree, formNodeOf(node), dataName(fresh(node)), before, after);
+        if (n) {
+          changed();
+          status(`Updated ${n} ${n === 1 ? 'rule' : 'rules'} to use "${after}".`, 'ok');
+        }
+        before = after;
+      };
+      const labelIn = h('input', {
+        type: 'text',
+        value: o.label,
+        'aria-label': `Option ${i + 1} label`,
+        placeholder: 'Label',
+        oninput: (e) => { o.label = e.target.value; write(); },
+      });
+      const valueIn = h('input', {
+        type: 'text',
+        value: o.value,
+        'aria-label': `Option ${i + 1} saved value`,
+        placeholder: 'Saved as (same as label)',
+        oninput: (e) => { o.value = e.target.value; write(); },
+      });
+      [labelIn, valueIn].forEach((el) => {
+        el.addEventListener('focus', rememberValue);
+        el.addEventListener('change', follow);
+      });
       list.append(h(
         'li',
         { class: 'fb-option' },
-        h('input', {
-          type: 'text',
-          value: o.label,
-          'aria-label': `Option ${i + 1} label`,
-          placeholder: 'Label',
-          oninput: (e) => { o.label = e.target.value; write(); },
-        }),
-        h('input', {
-          type: 'text',
-          value: o.value,
-          'aria-label': `Option ${i + 1} saved value`,
-          placeholder: 'Saved as (same as label)',
-          oninput: (e) => { o.value = e.target.value; write(); },
-        }),
+        labelIn,
+        valueIn,
         h('button', {
           type: 'button', class: 'fb-icon', 'aria-label': `Move option ${i + 1} up`, onclick: () => move(-1),
         }, '↑'),
@@ -847,7 +936,21 @@ function optionsEditor(row, f, id) {
           type: 'button',
           class: 'fb-icon',
           'aria-label': `Remove option ${i + 1}`,
-          onclick: () => { items.splice(i, 1); write(true); draw(); },
+          onclick: () => {
+            const users = usedBy(effective(o));
+            if (users.length) {
+              const names = users.map((u) => `“${labelOf(u)}”`).join(', ');
+              // eslint-disable-next-line no-alert
+              if (!window.confirm(`${names} ${users.length === 1 ? 'shows' : 'show'} only for “${o.label}”. Remove this option and those conditions?`)) return;
+            }
+            items.splice(i, 1);
+            write(true);
+            if (users.length) {
+              removeReferences(state.tree, formNodeOf(node), dataName(fresh(node)), effective(o));
+              changed();
+            }
+            draw();
+          },
         }, '×'),
       ));
     });
@@ -880,36 +983,197 @@ function optionsEditor(row, f, id) {
   );
 }
 
-/** Interim rule editor (the visual rule builder comes next): text + ALL/ANY + summary. */
-function ruleEditor(row, node, id) {
-  const summary = h('p', { class: 'fb-rule-summary' });
-  const refresh = () => {
-    summary.textContent = text(row.Conditions) ? `Shown when ${ruleSummary(row)}.` : 'Always shown.';
+const OTHER = '__other__';
+
+/**
+ * The rule builder: "Show this when [field] [is] [value]", ALL / ANY, as many conditions as
+ * needed. Fields are this form's fields by label; values are the field's options by label
+ * (codes are stored). Writes the same Conditions / Logical Operator cells the block reads.
+ */
+function ruleBuilder(row, node, id) {
+  const box = h('div', { class: 'fb-rule', id });
+  const rule = parseRule(row);
+  let asText = false;
+  const fieldsNow = () => ruleFields(state.tree, node).map((f) => ({
+    ...f, options: f.options || sourceOptions.get(f.source) || null,
+  }));
+  ruleFields(state.tree, node).forEach((f) => loadSource(f.source));
+
+  /** Write the rule. `typing` keeps one undo step while a value is typed. */
+  const apply = ({ typing = false, redraw = true } = {}) => {
+    if (!typing || !state.typing) snapshot();
+    state.typing = typing;
+    writeRule(row, rule);
+    changed();
+    if (redraw) draw();
+    else summaryEl.textContent = summaryText();
   };
-  refresh();
-  const names = [...new Set([...state.tree.nodes.values()]
-    .filter((n) => n !== node && n.type === 'field' && n.kind !== 'form-button')
-    .map(dataName).filter(Boolean))];
-  return h(
-    'div',
-    { class: 'fb-field' },
-    h('label', { htmlFor: id }, 'Conditions (one per line)'),
-    h('textarea', {
-      id,
-      rows: 3,
-      value: String(row.Conditions || ''),
-      placeholder: 'role = HEAD',
-      'aria-describedby': `${id}-hint`,
-      oninput: (e) => { setCell(row, 'Conditions', e.target.value); refresh(); },
-    }),
-    h('label', { htmlFor: `${id}-op` }, 'Show when'),
-    h('select', {
-      id: `${id}-op`,
-      onchange: (e) => { commitCell(row, 'Logical Operator', e.target.value); refresh(); },
-    }, h('option', { value: 'AND', selected: !/^(or|\|\|)$/i.test(text(row['Logical Operator'])) }, 'ALL conditions are true (AND)'), h('option', { value: 'OR', selected: /^(or|\|\|)$/i.test(text(row['Logical Operator'])) }, 'ANY condition is true (OR)')),
-    summary,
-    h('p', { class: 'fb-hint', id: `${id}-hint` }, 'Write field = value, field != value, field = (empty) or field != (not empty). Fields: ', names.join(', ') || 'none yet', '.'),
-  );
+  const summaryEl = h('p', { class: 'fb-rule-summary', 'aria-live': 'polite' });
+  const summaryText = () => (rule.clauses.length || rule.unreadable.length
+    ? `Shown when ${summarise(rule, fieldsNow())}.`
+    : 'Always shown.');
+
+  const newClause = (fields) => {
+    const f = fields[0];
+    if (!f) return { field: '', op: '!=', value: '' };
+    if (f.options?.length) return { field: f.name, op: '=', value: f.options[0].value };
+    return { field: f.name, op: '!=', value: '' }; // "is not empty"
+  };
+
+  const clauseRow = (clause, i, fields) => {
+    const field = fields.find((f) => f.name === clause.field);
+    const focusKey = (part) => `${i}:${part}`;
+    const fieldSel = h('select', {
+      'aria-label': `Condition ${i + 1}: field`,
+      dataset: { focus: focusKey('field') },
+      onchange: (e) => {
+        if (e.target.value === OTHER) {
+          Object.assign(clause, {
+            field: '', op: '!=', value: '', other: true,
+          });
+          draw();
+          box.querySelector(`[data-focus="${focusKey('other')}"]`)?.focus();
+          return;
+        }
+        const next = fields.find((f) => f.name === e.target.value);
+        Object.assign(clause, newClause([next]), { other: false });
+        apply();
+        box.querySelector(`[data-focus="${focusKey('field')}"]`)?.focus();
+      },
+    }, fields.map((f) => h('option', { value: f.name, selected: f.name === clause.field && !clause.other }, f.label)));
+    if (clause.field && !field) fieldSel.append(h('option', { value: clause.field, selected: true }, `${clause.field} (not a field in this form)`));
+    fieldSel.append(h('option', { value: OTHER, selected: !!clause.other }, 'Another data value…'));
+    const other = clause.other ? h('input', {
+      type: 'text',
+      value: clause.field,
+      placeholder: 'data name, e.g. memberType',
+      'aria-label': `Condition ${i + 1}: data name`,
+      dataset: { focus: focusKey('other') },
+      oninput: (e) => {
+        clause.field = e.target.value.trim();
+        apply({ typing: true, redraw: false });
+      },
+    }) : null;
+
+    const ops = operatorsFor(field);
+    const current = clause.value ? clause.op : `${clause.op} `;
+    const opSel = h('select', {
+      'aria-label': `Condition ${i + 1}: comparison`,
+      dataset: { focus: focusKey('op') },
+      onchange: (e) => {
+        const v = e.target.value;
+        const empty = v.endsWith(' ');
+        clause.op = v.trim();
+        if (empty) clause.value = '';
+        else if (!clause.value) clause.value = field?.options?.[0]?.value || '';
+        apply();
+        box.querySelector(`[data-focus="${focusKey('op')}"]`)?.focus();
+      },
+    }, ops.map(([v, l]) => h('option', { value: v, selected: v === current }, l)));
+
+    let valueEl = null;
+    if (clause.value || !current.endsWith(' ')) {
+      if (field?.options?.length) {
+        valueEl = h('select', {
+          'aria-label': `Condition ${i + 1}: value`,
+          dataset: { focus: focusKey('value') },
+          onchange: (e) => { clause.value = e.target.value; apply(); box.querySelector(`[data-focus="${focusKey('value')}"]`)?.focus(); },
+        }, field.options.map((o) => h('option', { value: o.value, selected: o.value === clause.value }, o.label)));
+        if (clause.value && !field.options.some((o) => o.value === clause.value)) {
+          valueEl.append(h('option', { value: clause.value, selected: true }, `${clause.value} (not an option)`));
+        }
+      } else {
+        valueEl = h('input', {
+          type: 'text',
+          value: clause.value,
+          placeholder: field?.source ? 'loading options…' : 'value',
+          'aria-label': `Condition ${i + 1}: value`,
+          dataset: { focus: focusKey('value') },
+          oninput: (e) => {
+            clause.value = e.target.value.trim();
+            apply({ typing: true, redraw: false });
+          },
+        });
+      }
+    }
+    return h(
+      'li',
+      { class: 'fb-clause' },
+      h('div', { class: 'fb-clause-main' }, fieldSel, other, opSel, valueEl),
+      h('button', {
+        type: 'button',
+        class: 'fb-icon',
+        'aria-label': `Remove condition ${i + 1}`,
+        onclick: () => { rule.clauses.splice(i, 1); apply(); },
+      }, '×'),
+    );
+  };
+
+  function draw() {
+    box.textContent = '';
+    const fields = fieldsNow();
+    const on = rule.clauses.length > 0 || rule.unreadable.length > 0;
+    const name = nextId('fb-mode');
+    const mode = h(
+      'div',
+      { class: 'fb-row fb-rule-mode', role: 'radiogroup', 'aria-label': 'When to show' },
+      h('label', { class: 'fb-check' }, h('input', {
+        type: 'radio',
+        name,
+        checked: !on,
+        onchange: () => { rule.clauses = []; rule.unreadable = []; apply(); },
+      }), 'Always show'),
+      h('label', { class: 'fb-check' }, h('input', {
+        type: 'radio',
+        name,
+        checked: on,
+        disabled: !fields.length,
+        onchange: () => { rule.clauses = [newClause(fields)]; apply(); },
+      }), 'Only show when…'),
+    );
+    box.append(mode);
+    if (!fields.length) {
+      box.append(h('p', { class: 'fb-hint' }, 'Add another field to this form first: rules depend on other fields\' answers.'));
+    }
+    if (asText) {
+      const ta = h('textarea', {
+        rows: 4,
+        value: String(row.Conditions || ''),
+        'aria-label': 'Conditions as text, one per line: field = value',
+        oninput: (e) => { setCell(row, 'Conditions', e.target.value); },
+      });
+      box.append(ta, h('p', { class: 'fb-hint' }, 'One per line: field = value, field != value; nothing after = / != means empty / not empty.'));
+    } else if (on) {
+      if (rule.clauses.length > 1) {
+        box.append(h('label', { class: 'fb-rule-match' }, 'Show when ', h('select', {
+          'aria-label': 'Match',
+          onchange: (e) => { rule.match = e.target.value; apply(); },
+        }, h('option', { value: 'all', selected: rule.match === 'all' }, 'ALL'), h('option', { value: 'any', selected: rule.match === 'any' }, 'ANY')), ' of these are true:'));
+      }
+      box.append(h('ol', { class: 'fb-clauses' }, rule.clauses.map((c, i) => clauseRow(c, i, fields))));
+      rule.unreadable.forEach((l) => box.append(h('p', { class: 'fb-problem fb-problem-error' }, `Can't show "${l}" as a condition. Fix it with "Edit as text", or remove it there.`)));
+      box.append(h('button', {
+        type: 'button',
+        class: 'fb-button',
+        disabled: !fields.length,
+        onclick: () => { rule.clauses.push(newClause(fields)); apply(); },
+      }, '+ Add condition'));
+    }
+    summaryEl.textContent = summaryText();
+    box.append(summaryEl, h('div', { class: 'fb-row' }, h('button', {
+      type: 'button',
+      class: 'fb-link',
+      'aria-pressed': String(asText),
+      onclick: () => {
+        asText = !asText;
+        if (!asText) Object.assign(rule, parseRule(row));
+        draw();
+      },
+    }, asText ? 'Back to the rule builder' : 'Edit as text')));
+    if (on) box.append(h('p', { class: 'fb-hint' }, 'While hidden, a field is not required, not checked and not sent.'));
+  }
+  draw();
+  return box;
 }
 
 function widthGroup(node) {
@@ -973,7 +1237,21 @@ function renderSettings() {
       class: 'fb-button',
       onclick: () => {
         const key = edit(() => duplicateNode(state.wb, node.key));
-        if (key) select(key);
+        if (!key) return;
+        const copy = state.tree.nodes.get(key);
+        const form = formNodeOf(copy);
+        const copies = [copy, ...descendants(copy)];
+        const taken = new Set(descendants(form).filter((n) => !copies.includes(n))
+          .map(dataName).filter(Boolean));
+        copies.filter((n) => dataName(n)).forEach((n) => {
+          const col = n.kind === 'form-options' && text(n.row['API Element Name']) ? 'API Element Name' : TYPES[n.kind].nameCol;
+          let name = text(n.row[col]);
+          for (let i = 2; taken.has(name); i += 1) name = `${text(n.row[col])}${i}`;
+          n.row[col] = name;
+          taken.add(name);
+        });
+        changed();
+        select(key);
       },
     }, 'Duplicate'),
     h('button', {
@@ -981,9 +1259,21 @@ function renderSettings() {
       class: 'fb-button fb-danger',
       onclick: () => {
         const what = node.children?.length ? `“${label}” and the ${node.children.length} item(s) inside it` : `“${label}”`;
-        if (!window.confirm(`Delete ${what}?`)) return; // eslint-disable-line no-alert
+        const gone = [node, ...descendants(node)];
+        const goneKeys = new Set(gone.map((n) => n.key));
+        const form = formNodeOf(node);
+        const names = [...new Set(gone.map(dataName).filter(Boolean))];
+        const users = [...new Set(names.flatMap((n) => dependents(state.tree, form, n)))]
+          .filter((u) => !goneKeys.has(u.key));
+        const note = users.length
+          ? `\n\n${users.length} other ${users.length === 1 ? 'item has a rule' : 'items have rules'} using it (${users.map((u) => `“${labelOf(u)}”`).join(', ')}). Those conditions will be removed.`
+          : '';
+        if (!window.confirm(`Delete ${what}?${note}`)) return; // eslint-disable-line no-alert
         const parent = node.parentId;
-        edit(() => removeNode(state.wb, node.key));
+        edit(() => {
+          names.forEach((n) => removeReferences(state.tree, form, n));
+          removeNode(state.wb, node.key);
+        });
         select(keyOf('form-container', parent));
       },
     }, 'Delete'),
@@ -994,7 +1284,9 @@ function renderSettings() {
     h('p', { class: 'fb-badge' }, typeOf(node)),
     h('h2', { class: 'fb-settings-title' }, label),
     h('div', { class: 'fb-row' }, actions),
+    h('div', { class: 'fb-settings-problems', role: 'status' }),
   ));
+  renderNodeProblems();
   const shown = new Set(['ID', 'Parent', 'Logical Operator']);
   const group = (title, body, open = true) => h('details', { class: 'fb-group', open }, h('summary', {}, title), body);
   type.groups.forEach((g, i) => {
