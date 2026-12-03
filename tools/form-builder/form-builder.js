@@ -14,13 +14,14 @@ import {
   ADD_MENU, TYPES, isOn,
 } from './schema.js';
 import {
-  BREAKPOINTS, addNode, buildTree, columnsOf, camelCase, duplicateNode, gridColumns, keyOf,
-  moveNode, nudgeNode, removeNode, renderMap, sameContent, serialize, text,
+  BREAKPOINTS, addNode, buildTree, columnsOf, camelCase, duplicateNode, fromStarter, gridColumns,
+  keyOf, moveNode, nudgeNode, removeNode, renderMap, sameContent, serialize, text,
 } from './model.js';
+import {
+  FORMS_FOLDER, STARTERS, client, connect, fileName, isFormWorkbook, loadStarter,
+  normalisePath,
+} from './da.js';
 
-const DA_SDK_URL = 'https://da.live/nx/utils/sdk.js';
-const DA_SOURCE = 'https://admin.da.live/source';
-const DA_LIST = 'https://admin.da.live/list';
 const DEVICES = { Desktop: 1280, Tablet: 768, Mobile: 375 };
 const RECENT_KEY = 'form-builder:recent';
 const UNDO_LIMIT = 100;
@@ -30,8 +31,9 @@ const state = {
   mode: 'local', // 'da' (inside Document Authoring: can save) | 'local' (read-only)
   org: '',
   repo: '',
-  token: '',
+  da: null, // Document Authoring client (see da.js)
   path: '', // e.g. /drafts/udit/demo-coach-application (no .json)
+  isNew: false, // created in the builder and not saved yet: Save creates the sheet
   wb: null,
   saved: null, // the workbook as last loaded / saved (for "unsaved changes" + conflicts)
   tree: null,
@@ -48,7 +50,7 @@ const state = {
 /* DOM helpers                                                                          */
 /* ------------------------------------------------------------------------------------ */
 
-const PROPS = ['value', 'checked', 'disabled', 'hidden', 'selected', 'draggable', 'open', 'type', 'title', 'placeholder', 'min', 'max', 'rows', 'htmlFor', 'id', 'name', 'tabIndex'];
+const PROPS = ['value', 'checked', 'disabled', 'hidden', 'selected', 'draggable', 'open', 'type', 'title', 'placeholder', 'min', 'max', 'rows', 'htmlFor', 'id', 'name', 'tabIndex', 'required'];
 
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
@@ -74,57 +76,29 @@ const $ = (sel, root = document) => root.querySelector(sel);
 /* connection + storage                                                                 */
 /* ------------------------------------------------------------------------------------ */
 
-async function connect() {
-  if (window.self === window.top) return;
-  try {
-    const { default: sdk } = await import(DA_SDK_URL);
-    const timeout = new Promise((_, reject) => { setTimeout(() => reject(new Error('timeout')), 8000); });
-    const { context, token } = await Promise.race([sdk, timeout]);
-    if (context?.org && context?.repo && token) {
-      Object.assign(state, {
-        mode: 'da', org: context.org, repo: context.repo, token,
-      });
-    }
-  } catch {
-    // not inside Document Authoring: stay read-only
-  }
+async function connectDA() {
+  const conn = await connect();
+  if (!conn) return; // not inside Document Authoring: stay read-only
+  Object.assign(state, {
+    mode: 'da', org: conn.org, repo: conn.repo, da: client(conn),
+  });
 }
-
-/** Accepts /path, /path.json, or a da.live sheet/edit URL; returns /path (no extension). */
-function normalisePath(input) {
-  let p = text(input);
-  const hash = p.match(/#\/[^/]+\/[^/]+(\/.*)$/); // https://da.live/sheet#/org/repo/path
-  if (hash) [, p] = hash;
-  else if (/^https?:/i.test(p)) {
-    try { p = new URL(p).pathname; } catch { /* keep as typed */ }
-  }
-  p = p.replace(/\.json$/i, '').replace(/\/+$/, '');
-  return p.startsWith('/') ? p : `/${p}`;
-}
-
-const sourceUrl = (path) => `${DA_SOURCE}/${state.org}/${state.repo}${path}.json`;
-const authHeaders = () => ({ Authorization: `Bearer ${state.token}` });
 
 async function fetchSheet(path) {
-  const resp = state.mode === 'da'
-    ? await fetch(sourceUrl(path), { headers: authHeaders(), cache: 'no-store' })
-    : await fetch(`${path}.json`, { cache: 'no-store' });
-  if (!resp.ok) throw new Error(resp.status === 404 ? 'No sheet at this path.' : `Could not load the sheet (${resp.status}).`);
-  const json = await resp.json();
-  if (!Object.keys(json).some((k) => k.replace(/[\s_]+/g, '-').toLowerCase() === 'form-container')) {
-    throw new Error('This sheet has no form-container tab, so it is not a form.');
+  let json;
+  if (state.mode === 'da') json = await state.da.getSheet(path);
+  else {
+    const resp = await fetch(`${path}.json`, { cache: 'no-store' });
+    if (!resp.ok) throw new Error(resp.status === 404 ? 'No sheet at this path.' : `Could not load the sheet (${resp.status}).`);
+    json = await resp.json();
   }
+  if (!isFormWorkbook(json)) throw new Error('This sheet has no form-container tab, so it is not a form.');
   return json;
 }
 
 async function listFolder(folder) {
   if (state.mode !== 'da') return [];
-  const resp = await fetch(`${DA_LIST}/${state.org}/${state.repo}${folder}`, { headers: authHeaders() });
-  if (!resp.ok) throw new Error(`Could not list ${folder} (${resp.status}).`);
-  const items = await resp.json();
-  return (Array.isArray(items) ? items : [])
-    .map((i) => ({ path: String(i.path || '').replace(`/${state.org}/${state.repo}`, ''), ext: i.ext }))
-    .filter((i) => i.path && (i.ext === 'json' || !i.ext));
+  return (await state.da.list(folder)).filter((i) => i.ext === 'json');
 }
 
 const storageKey = (path) => `form-builder:backup:${state.org}/${state.repo}${path}`;
@@ -264,6 +238,11 @@ function status(message, tone = 'info') {
   el.dataset.tone = tone;
 }
 
+function saveLabel() {
+  if (state.saving) return 'Saving…';
+  return state.isNew ? 'Create form' : 'Save';
+}
+
 function renderToolbar() {
   const dirty = isDirty();
   const canSave = state.mode === 'da' && state.wb && dirty && !state.saving;
@@ -271,9 +250,13 @@ function renderToolbar() {
   ui.toolbar.append(
     h('h1', { class: 'fb-title' }, 'Form Builder'),
     h('button', {
+      type: 'button', class: 'fb-button', onclick: newFormDialog, title: 'Start a new form from a starter',
+    }, '+ New form'),
+    h('button', {
       type: 'button', class: 'fb-path', onclick: openDialog, title: 'Open another form',
     }, state.path ? `${state.path}.json` : 'Open a form…'),
-    h('span', { class: 'fb-dirty' }, state.wb && dirty ? '● Unsaved changes' : ''),
+    state.isNew ? h('span', { class: 'fb-badge fb-new' }, 'New: not saved yet') : null,
+    h('span', { class: 'fb-dirty' }, state.wb && dirty && !state.isNew ? '● Unsaved changes' : ''),
     h('span', { class: 'fb-spacer' }),
     h('span', { class: 'fb-status', role: 'status' }),
     h('button', {
@@ -288,14 +271,34 @@ function renderToolbar() {
       disabled: !canSave,
       onclick: () => save(),
       title: state.mode === 'da' ? 'Save to Document Authoring (Ctrl+S)' : 'Open the builder from Document Authoring to save',
-    }, state.saving ? 'Saving…' : 'Save'),
+    }, saveLabel()),
   );
   if (state.mode !== 'da') status(READ_ONLY);
 }
 
 /* ------------------------------------------------------------------------------------ */
-/* open / load / save                                                                   */
+/* open / new / load / save                                                             */
 /* ------------------------------------------------------------------------------------ */
+
+/** Show a workbook in the builder (loaded from a sheet, or new from a starter). */
+function show(path, wb, { isNew = false } = {}) {
+  Object.assign(state, {
+    path, wb, isNew, saved: isNew ? null : JSON.parse(JSON.stringify(wb)), undo: [], redo: [], selected: '',
+  });
+  if (!isNew) remember(path);
+  const url = new URL(window.location.href);
+  url.searchParams.delete('new');
+  if (isNew) url.searchParams.delete('form');
+  else url.searchParams.set('form', path);
+  window.history.replaceState(null, '', url);
+  state.tree = buildTree(state.wb);
+  state.selected = state.tree.forms[0]?.key || '';
+  ui.banner.hidden = true;
+  renderOutline();
+  renderSettings();
+  renderToolbar();
+  sendRender();
+}
 
 async function load(path) {
   const clean = normalisePath(path);
@@ -307,22 +310,10 @@ async function load(path) {
     status(e.message, 'error');
     return false;
   }
-  Object.assign(state, {
-    path: clean, wb, saved: JSON.parse(JSON.stringify(wb)), undo: [], redo: [], selected: '',
-  });
-  remember(clean);
-  const url = new URL(window.location.href);
-  url.searchParams.set('form', clean);
-  window.history.replaceState(null, '', url);
-  state.tree = buildTree(state.wb);
-  state.selected = state.tree.forms[0]?.key || '';
-  renderOutline();
-  renderSettings();
-  renderToolbar();
-  sendRender();
+  show(clean, wb);
   status(state.mode === 'da' ? '' : READ_ONLY);
   const backup = readStore(storageKey(clean), null);
-  if (backup?.wb && !sameContent(backup.wb, wb)) {
+  if (backup?.wb && backup.saved && !sameContent(backup.wb, wb)) {
     const stale = !sameContent(backup.saved, wb);
     showBanner(
       stale
@@ -337,16 +328,25 @@ async function load(path) {
 }
 
 async function save(force = false) {
-  if (state.mode !== 'da' || state.saving) return;
+  if (state.mode !== 'da' || state.saving || !state.wb) return;
   state.saving = true;
   renderToolbar();
-  status('Saving…');
+  status(state.isNew ? 'Creating the sheet…' : 'Saving…');
   try {
-    if (!force) {
+    if (state.isNew) {
+      // never overwrite: a new form only goes where nothing exists yet
+      if (await state.da.exists(state.path)) {
+        showBanner(
+          `A file already exists at ${state.path}.json. Choose another name, or open that one.`,
+          [['Rename…', () => newFormDialog({ keep: true })], ['Open it (lose this one)', () => load(state.path)]],
+          'warn',
+        );
+        status('Not saved.', 'error');
+        return;
+      }
+    } else if (!force) {
       const latest = await fetchSheet(state.path);
       if (!sameContent(latest, state.saved)) {
-        state.saving = false;
-        renderToolbar();
         showBanner(
           'Someone changed this sheet since you opened it. Saving now would overwrite their changes.',
           [['Save anyway', () => save(true)], ['Load their version (lose mine)', () => load(state.path)]],
@@ -356,14 +356,17 @@ async function save(force = false) {
         return;
       }
     }
-    const out = serialize(state.wb);
-    const body = new FormData();
-    body.append('data', new Blob([JSON.stringify(out)], { type: 'application/json' }));
-    const resp = await fetch(sourceUrl(state.path), { method: 'POST', headers: authHeaders(), body });
-    if (!resp.ok) throw new Error(resp.status === 401 || resp.status === 403 ? 'You don\'t have permission to save this sheet.' : `Save failed (${resp.status}).`);
-    state.saved = JSON.parse(JSON.stringify(out));
+    const created = state.isNew;
+    state.saved = await state.da.putSheet(state.path, state.wb);
+    state.isNew = false;
+    remember(state.path);
+    const url = new URL(window.location.href);
+    url.searchParams.set('form', state.path);
+    window.history.replaceState(null, '', url);
     writeStore(storageKey(state.path), undefined);
-    status('Saved. Preview the sheet in Document Authoring to update the site preview.', 'ok');
+    status(created
+      ? `Created ${state.path}.json. Add it to a page from the editor's Forms panel, then preview.`
+      : 'Saved. Preview the sheet in Document Authoring to update the site preview.', 'ok');
   } catch (e) {
     status(e.message, 'error');
   } finally {
@@ -372,15 +375,94 @@ async function save(force = false) {
   }
 }
 
+function dialogShell(title) {
+  const id = nextId('fb-dlg');
+  const dialog = h('dialog', { class: 'fb-dialog', 'aria-labelledby': id });
+  const close = () => { dialog.close(); dialog.remove(); };
+  dialog.addEventListener('cancel', () => dialog.remove());
+  dialog.append(h('h2', { id }, title));
+  return { dialog, close };
+}
+
+/** New form: name + folder + starter. Built in memory; "Create form" writes the sheet. */
+function newFormDialog({ keep = false } = {}) {
+  const { dialog, close } = dialogShell('New form');
+  const keepName = keep && state.isNew ? text(state.tree?.forms[0]?.row.Title) : '';
+  const name = h('input', {
+    type: 'text', id: 'fb-new-name', value: keepName, placeholder: 'e.g. Coach sign-up', required: true, 'aria-describedby': 'fb-new-file',
+  });
+  const folder = h('input', {
+    type: 'text', id: 'fb-new-folder', value: keep && state.isNew ? state.path.replace(/\/[^/]*$/, '') : FORMS_FOLDER,
+  });
+  const file = h('p', { class: 'fb-hint', id: 'fb-new-file' });
+  const message = h('p', { class: 'fb-hint fb-error', role: 'alert' });
+  const target = () => `${normalisePath(folder.value)}/${fileName(name.value)}`;
+  const update = () => { file.textContent = fileName(name.value) ? `Saved as ${target()}.json` : 'Type a name to see where it is saved.'; };
+  name.addEventListener('input', update);
+  folder.addEventListener('input', update);
+  update();
+  const starters = h('fieldset', { class: 'fb-starters' }, h('legend', {}, 'Start from'), STARTERS.map((s, i) => h(
+    'label',
+    { class: 'fb-starter' },
+    h('input', {
+      type: 'radio', name: 'fb-starter', value: s.id, checked: i === 0,
+    }),
+    h('span', {}, h('strong', {}, s.label), h('span', { class: 'fb-hint' }, s.description)),
+  )));
+  const create = async (e) => {
+    e.preventDefault();
+    message.textContent = '';
+    if (!fileName(name.value)) { message.textContent = 'Give the form a name.'; name.focus(); return; }
+    if (!keep && isDirty() && !window.confirm('Discard your unsaved changes?')) return; // eslint-disable-line no-alert
+    const path = target();
+    try {
+      if (state.mode === 'da' && await state.da.exists(path)) {
+        message.textContent = `${path}.json already exists. Choose another name or folder.`;
+        return;
+      }
+      if (keep && state.isNew) {
+        state.path = path; // rename the unsaved form, keep its content
+        renderToolbar();
+        close();
+        save();
+        return;
+      }
+      const starterId = dialog.querySelector('input[name="fb-starter"]:checked')?.value || STARTERS[0].id;
+      const wb = fromStarter(await loadStarter(starterId), text(name.value));
+      show(path, wb, { isNew: true });
+      status(state.mode === 'da' ? 'New form: press "Create form" to save it.' : READ_ONLY);
+      close();
+    } catch (err) {
+      message.textContent = err.message;
+    }
+  };
+  dialog.append(h(
+    'form',
+    { onsubmit: create },
+    h('div', { class: 'fb-field' }, h('label', { htmlFor: 'fb-new-name' }, 'Form name'), name, file),
+    h('div', { class: 'fb-field' }, h('label', { htmlFor: 'fb-new-folder' }, 'Folder'), folder),
+    keep ? null : starters,
+    message,
+    h(
+      'div',
+      { class: 'fb-dialog-actions' },
+      h('button', { type: 'button', class: 'fb-button', onclick: close }, 'Cancel'),
+      h('button', { type: 'submit', class: 'fb-button fb-primary' }, keep ? 'Save here' : 'Create'),
+    ),
+  ));
+  document.body.append(dialog);
+  dialog.showModal();
+  name.focus();
+}
+
 function openDialog() {
+  const { dialog, close } = dialogShell('Open a form');
   const input = h('input', {
-    type: 'text', id: 'fb-open-path', placeholder: '/drafts/udit/my-form', value: state.path,
+    type: 'text', id: 'fb-open-path', placeholder: `${FORMS_FOLDER}/my-form`, value: state.isNew ? '' : state.path,
   });
   const list = h('ul', { class: 'fb-file-list' });
-  const folder = h('input', { type: 'text', id: 'fb-open-folder', value: state.path ? state.path.replace(/\/[^/]*$/, '') || '/' : '/forms' });
+  const folder = h('input', { type: 'text', id: 'fb-open-folder', value: state.path ? state.path.replace(/\/[^/]*$/, '') || '/' : FORMS_FOLDER });
   const message = h('p', { class: 'fb-hint' });
-  const dialog = h('dialog', { class: 'fb-dialog', 'aria-labelledby': 'fb-open-title' });
-  const close = () => { dialog.close(); dialog.remove(); };
   const open = async (path) => {
     if (isDirty() && !window.confirm('Discard your unsaved changes?')) return; // eslint-disable-line no-alert
     if (await load(path)) close();
@@ -390,8 +472,7 @@ function openDialog() {
   const browse = async () => {
     list.textContent = '';
     try {
-      const items = await listFolder(normalisePath(folder.value));
-      const files = items.filter((i) => i.ext === 'json').map((i) => i.path.replace(/\.json$/, ''));
+      const files = (await listFolder(normalisePath(folder.value))).map((i) => i.path);
       if (!files.length) list.append(h('li', { class: 'fb-hint' }, 'No sheets in this folder.'));
       files.forEach((f) => list.append(fileItem(f)));
     } catch (e) {
@@ -400,9 +481,7 @@ function openDialog() {
   };
   const recent = readStore(RECENT_KEY, []);
   dialog.append(
-    h('h2', { id: 'fb-open-title' }, 'Open a form'),
     h('form', {
-      method: 'dialog',
       onsubmit: (e) => { e.preventDefault(); open(input.value); },
     }, h('label', { htmlFor: 'fb-open-path' }, 'Sheet path'), h('div', { class: 'fb-row' }, input, h('button', { type: 'submit', class: 'fb-button fb-primary' }, 'Open'))),
     message,
@@ -410,9 +489,8 @@ function openDialog() {
     state.mode === 'da' ? h('div', {}, h('h3', {}, 'Browse'), h('form', {
       class: 'fb-row', onsubmit: (e) => { e.preventDefault(); browse(); },
     }, h('label', { htmlFor: 'fb-open-folder', class: 'fb-visually-hidden' }, 'Folder'), folder, h('button', { type: 'submit', class: 'fb-button' }, 'List')), list) : h('p', { class: 'fb-hint' }, 'Browsing folders works when the builder is opened from Document Authoring.'),
-    h('div', { class: 'fb-dialog-actions' }, h('button', { type: 'button', class: 'fb-button', onclick: close }, 'Cancel')),
+    h('div', { class: 'fb-dialog-actions' }, h('button', { type: 'button', class: 'fb-button', onclick: () => { close(); newFormDialog(); } }, '+ New form instead'), h('button', { type: 'button', class: 'fb-button', onclick: close }, 'Cancel')),
   );
-  dialog.addEventListener('cancel', () => dialog.remove());
   document.body.append(dialog);
   dialog.showModal();
   if (state.mode === 'da') browse();
@@ -994,9 +1072,10 @@ window.addEventListener('beforeunload', (e) => { if (isDirty()) e.preventDefault
   renderToolbar();
   renderOutline();
   renderSettings();
-  await connect();
+  await connectDA();
   renderToolbar();
   const params = new URLSearchParams(window.location.search);
+  if (params.has('new')) { newFormDialog(); return; }
   const start = params.get('form') || readStore(RECENT_KEY, [])[0];
   if (!start || !(await load(start))) openDialog();
 }());

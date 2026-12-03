@@ -613,3 +613,47 @@ textarea {
   justify-content: flex-end;
   margin-top: 16px;
 }
+
+/* ---- new form ---- */
+.fb-new {
+  color: #fff;
+  background: #a35d00;
+}
+
+.fb-error {
+  color: var(--fb-danger);
+}
+
+.fb-starters {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+.fb-starters legend {
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fb-starter {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px;
+  border: 1px solid var(--fb-line);
+  border-radius: var(--fb-radius);
+  cursor: pointer;
+}
+
+.fb-starter:has(input:checked) {
+  background: var(--fb-accent-soft);
+  border-color: var(--fb-accent);
+}
+
+.fb-starter > span {
+  display: grid;
+  gap: 2px;
+}

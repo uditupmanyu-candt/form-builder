@@ -20,6 +20,8 @@ export const BREAKPOINTS = [
 ];
 
 export const text = (v) => String(v ?? '').trim();
+/** A row with no values (kept in an otherwise empty tab so the raw sheet shows its headings). */
+export const isBlankRow = (r) => Object.values(r || {}).every((v) => !text(v));
 /** Same normalisation the block uses for tab names and `order` Component values. */
 export const kindOf = (v) => text(v).replace(/[\s_]+/g, '-').toLowerCase();
 /** `form-text` → `form text` (how the `order` tab names a component). */
@@ -64,6 +66,10 @@ export function columnsOf(wb, name, fallback = []) {
 /** A new row with every column of the tab present (DA sheets are rectangular). */
 function newRow(wb, name, fallbackCols, values) {
   const tab = ensureTab(wb, name, fallbackCols);
+  // a real row replaces the blank placeholder an empty tab is saved with
+  for (let i = tab.data.length - 1; i >= 0; i -= 1) {
+    if (isBlankRow(tab.data[i])) tab.data.splice(i, 1);
+  }
   const cols = columnsOf(wb, name, fallbackCols);
   Object.keys(values).forEach((k) => {
     if (!cols.includes(k)) {
@@ -220,7 +226,7 @@ export function buildTree(wb) {
     });
 
   order.forEach((o, i) => {
-    if (!byId.has(text(o.Container))) {
+    if (!isBlankRow(o) && !byId.has(text(o.Container))) {
       orphans.push({
         key: `broken:${i}`,
         type: 'broken',
@@ -400,11 +406,17 @@ export function duplicateNode(wb, key) {
   return copyInto(node, node.parentId, key);
 }
 
-/** Workbook ready to save: totals refreshed, tab order preserved, builder hints removed. */
-export function serialize(wb) {
+/**
+ * Workbook ready to save: totals refreshed, tab order preserved, builder hints removed.
+ * `columns` ({ tab: [col, ...] }) gives an emptied tab one blank row, so the raw sheet in
+ * Document Authoring still shows its column headings (the block ignores rows without an ID).
+ */
+export function serialize(wb, columns = {}) {
   const out = clone(wb);
   Object.keys(out).forEach((k) => {
     if (k.startsWith(':') || !Array.isArray(out[k]?.data)) return;
+    const cols = out[k].columns || columns[kindOf(k)];
+    if (!out[k].data.length && cols?.length) out[k].data = [Object.fromEntries(cols.map((c) => [c, '']))];
     delete out[k].columns;
     out[k].total = out[k].data.length;
     out[k].limit = out[k].data.length;
@@ -424,4 +436,26 @@ export function sameContent(a, b) {
     return JSON.stringify(tabs);
   };
   return norm(a) === norm(b);
+}
+
+/**
+ * A new workbook from a starter: the (first) form's ID and accessible name come from the form name,
+ * and every reference to it (sections' Parent, order rows' Container) follows.
+ */
+export function fromStarter(starter, name) {
+  const wb = clone(starter);
+  const forms = rows(wb, 'form-container').filter((r) => text(r.ID) && !text(r.Parent));
+  const first = forms[0];
+  if (!first) return wb;
+  const oldId = text(first.ID);
+  const others = new Set(rows(wb, 'form-container').map((r) => text(r.ID)));
+  others.delete(oldId);
+  let id = slugify(name);
+  for (let n = 2; others.has(id); n += 1) id = `${slugify(name)}-${n}`;
+  first.ID = id;
+  // the form name is the form's accessible name; the starter keeps its own visible heading
+  if (text(name)) first['Aria Label'] = text(name);
+  rows(wb, 'form-container').forEach((r) => { if (text(r.Parent) === oldId) r.Parent = id; });
+  rows(wb, 'order').forEach((o) => { if (text(o.Container) === oldId) o.Container = id; });
+  return wb;
 }
