@@ -1,0 +1,1002 @@
+/* eslint-disable no-use-before-define -- the render functions call each other */
+/*
+ * Form Builder — a visual editor for form-container workbooks (Document Authoring app).
+ *
+ * Open from Document Authoring: https://da.live/app/{org}/{site}/tools/form-builder
+ * (add ?ref=<branch> to try a branch). Outside DA (e.g. localhost:3000/tools/form-builder.html)
+ * it runs read-only against the local content, which is handy for development.
+ *
+ * Layout: outline (left) · live preview (centre) · type-aware settings (right).
+ * Everything edits the workbook in place (see model.js) and Save writes the same sheet format
+ * back, so the form-container block and the raw sheet keep working unchanged.
+ */
+import {
+  ADD_MENU, TYPES, isOn,
+} from './schema.js';
+import {
+  BREAKPOINTS, addNode, buildTree, columnsOf, camelCase, duplicateNode, gridColumns, keyOf,
+  moveNode, nudgeNode, removeNode, renderMap, sameContent, serialize, text,
+} from './model.js';
+
+const DA_SDK_URL = 'https://da.live/nx/utils/sdk.js';
+const DA_SOURCE = 'https://admin.da.live/source';
+const DA_LIST = 'https://admin.da.live/list';
+const DEVICES = { Desktop: 1280, Tablet: 768, Mobile: 375 };
+const RECENT_KEY = 'form-builder:recent';
+const UNDO_LIMIT = 100;
+const READ_ONLY = 'Read-only here: open the builder from Document Authoring to save.';
+
+const state = {
+  mode: 'local', // 'da' (inside Document Authoring: can save) | 'local' (read-only)
+  org: '',
+  repo: '',
+  token: '',
+  path: '', // e.g. /drafts/udit/demo-coach-application (no .json)
+  wb: null,
+  saved: null, // the workbook as last loaded / saved (for "unsaved changes" + conflicts)
+  tree: null,
+  selected: '',
+  undo: [],
+  redo: [],
+  typing: false,
+  device: 'Desktop',
+  showHidden: false,
+  saving: false,
+};
+
+/* ------------------------------------------------------------------------------------ */
+/* DOM helpers                                                                          */
+/* ------------------------------------------------------------------------------------ */
+
+const PROPS = ['value', 'checked', 'disabled', 'hidden', 'selected', 'draggable', 'open', 'type', 'title', 'placeholder', 'min', 'max', 'rows', 'htmlFor', 'id', 'name', 'tabIndex'];
+
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  Object.entries(props || {}).forEach(([k, v]) => {
+    if (v === undefined || v === null || v === false) return;
+    if (k === 'class') el.className = v;
+    else if (k === 'dataset') Object.assign(el.dataset, v);
+    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (PROPS.includes(k)) el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  });
+  kids.flat(Infinity).forEach((c) => {
+    if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : String(c));
+  });
+  return el;
+}
+
+let uid = 0;
+const nextId = (p) => { uid += 1; return `${p}-${uid}`; };
+const $ = (sel, root = document) => root.querySelector(sel);
+
+/* ------------------------------------------------------------------------------------ */
+/* connection + storage                                                                 */
+/* ------------------------------------------------------------------------------------ */
+
+async function connect() {
+  if (window.self === window.top) return;
+  try {
+    const { default: sdk } = await import(DA_SDK_URL);
+    const timeout = new Promise((_, reject) => { setTimeout(() => reject(new Error('timeout')), 8000); });
+    const { context, token } = await Promise.race([sdk, timeout]);
+    if (context?.org && context?.repo && token) {
+      Object.assign(state, {
+        mode: 'da', org: context.org, repo: context.repo, token,
+      });
+    }
+  } catch {
+    // not inside Document Authoring: stay read-only
+  }
+}
+
+/** Accepts /path, /path.json, or a da.live sheet/edit URL; returns /path (no extension). */
+function normalisePath(input) {
+  let p = text(input);
+  const hash = p.match(/#\/[^/]+\/[^/]+(\/.*)$/); // https://da.live/sheet#/org/repo/path
+  if (hash) [, p] = hash;
+  else if (/^https?:/i.test(p)) {
+    try { p = new URL(p).pathname; } catch { /* keep as typed */ }
+  }
+  p = p.replace(/\.json$/i, '').replace(/\/+$/, '');
+  return p.startsWith('/') ? p : `/${p}`;
+}
+
+const sourceUrl = (path) => `${DA_SOURCE}/${state.org}/${state.repo}${path}.json`;
+const authHeaders = () => ({ Authorization: `Bearer ${state.token}` });
+
+async function fetchSheet(path) {
+  const resp = state.mode === 'da'
+    ? await fetch(sourceUrl(path), { headers: authHeaders(), cache: 'no-store' })
+    : await fetch(`${path}.json`, { cache: 'no-store' });
+  if (!resp.ok) throw new Error(resp.status === 404 ? 'No sheet at this path.' : `Could not load the sheet (${resp.status}).`);
+  const json = await resp.json();
+  if (!Object.keys(json).some((k) => k.replace(/[\s_]+/g, '-').toLowerCase() === 'form-container')) {
+    throw new Error('This sheet has no form-container tab, so it is not a form.');
+  }
+  return json;
+}
+
+async function listFolder(folder) {
+  if (state.mode !== 'da') return [];
+  const resp = await fetch(`${DA_LIST}/${state.org}/${state.repo}${folder}`, { headers: authHeaders() });
+  if (!resp.ok) throw new Error(`Could not list ${folder} (${resp.status}).`);
+  const items = await resp.json();
+  return (Array.isArray(items) ? items : [])
+    .map((i) => ({ path: String(i.path || '').replace(`/${state.org}/${state.repo}`, ''), ext: i.ext }))
+    .filter((i) => i.path && (i.ext === 'json' || !i.ext));
+}
+
+const storageKey = (path) => `form-builder:backup:${state.org}/${state.repo}${path}`;
+function readStore(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+}
+function writeStore(key, value) {
+  try {
+    if (value === undefined) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch { /* storage full or blocked: backups are best-effort */ }
+}
+function remember(path) {
+  const recent = readStore(RECENT_KEY, []).filter((p) => p !== path);
+  writeStore(RECENT_KEY, [path, ...recent].slice(0, 8));
+}
+
+/* ------------------------------------------------------------------------------------ */
+/* history + change tracking                                                            */
+/* ------------------------------------------------------------------------------------ */
+
+const isDirty = () => !!state.wb && !sameContent(state.wb, state.saved);
+
+function snapshot() {
+  state.undo.push(JSON.stringify(state.wb));
+  if (state.undo.length > UNDO_LIMIT) state.undo.shift();
+  state.redo = [];
+}
+
+let backupTimer;
+let previewTimer;
+
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => { sendRender(); }, 250);
+}
+
+function changed({ settings = false } = {}) {
+  state.tree = buildTree(state.wb);
+  if (!state.tree.nodes.has(state.selected)) state.selected = '';
+  renderOutline();
+  if (settings) renderSettings();
+  renderToolbar();
+  schedulePreview();
+  clearTimeout(backupTimer);
+  backupTimer = setTimeout(() => {
+    writeStore(storageKey(state.path), isDirty()
+      ? { saved: state.saved, wb: state.wb, at: Date.now() } : undefined);
+  }, 600);
+}
+
+/** Run an edit as one undo step. */
+function edit(fn, opts) {
+  snapshot();
+  const result = fn();
+  changed(opts);
+  return result;
+}
+
+function restore(from, to) {
+  if (!from.length) return;
+  to.push(JSON.stringify(state.wb));
+  state.wb = JSON.parse(from.pop());
+  changed({ settings: true });
+}
+
+/* ------------------------------------------------------------------------------------ */
+/* app shell                                                                            */
+/* ------------------------------------------------------------------------------------ */
+
+const app = $('#form-builder');
+let ui;
+
+function buildShell() {
+  app.textContent = '';
+  const frame = h('iframe', { class: 'fb-frame', title: 'Live preview of the form', src: '/tools/form-builder/preview.html' });
+  ui = {
+    toolbar: h('header', { class: 'fb-toolbar' }),
+    banner: h('div', { class: 'fb-banner', hidden: true, role: 'status' }),
+    outline: h('nav', { class: 'fb-outline', 'aria-label': 'Form outline' }),
+    stage: h('div', { class: 'fb-stage' }, frame),
+    settings: h('aside', { class: 'fb-settings', 'aria-label': 'Settings' }),
+    frame,
+    previewReady: false,
+  };
+  const previewPane = h(
+    'section',
+    { class: 'fb-preview', 'aria-label': 'Preview' },
+    h('div', { class: 'fb-preview-bar' }, ...Object.keys(DEVICES).map((d) => h('button', {
+      type: 'button',
+      class: 'fb-device',
+      'aria-pressed': String(state.device === d),
+      dataset: { device: d },
+      onclick: () => { state.device = d; fitPreview(); renderPreviewBar(); },
+    }, d)), h('label', { class: 'fb-check' }, h('input', {
+      type: 'checkbox',
+      checked: state.showHidden,
+      onchange: (e) => { state.showHidden = e.target.checked; sendShowHidden(); },
+    }), 'Show hidden fields')),
+    ui.stage,
+  );
+  app.append(ui.toolbar, ui.banner, h('div', { class: 'fb-panes' }, ui.outline, previewPane, ui.settings));
+  new ResizeObserver(fitPreview).observe(ui.stage);
+}
+
+function renderPreviewBar() {
+  app.querySelectorAll('.fb-device').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.device === state.device)));
+}
+
+function fitPreview() {
+  if (!ui) return;
+  const width = DEVICES[state.device];
+  const box = ui.stage.getBoundingClientRect();
+  const scale = Math.min(1, (box.width - 24) / width);
+  Object.assign(ui.frame.style, {
+    width: `${width}px`,
+    height: `${Math.max(200, (box.height - 24) / scale)}px`,
+    transform: `scale(${scale})`,
+  });
+}
+
+function showBanner(message, actions = [], tone = 'info') {
+  ui.banner.textContent = '';
+  ui.banner.className = `fb-banner fb-banner-${tone}`;
+  ui.banner.append(h('p', {}, message), ...actions.map(([label, fn]) => h('button', {
+    type: 'button', class: 'fb-button', onclick: () => { ui.banner.hidden = true; fn(); },
+  }, label)), h('button', {
+    type: 'button', class: 'fb-icon', 'aria-label': 'Dismiss', onclick: () => { ui.banner.hidden = true; },
+  }, '×'));
+  ui.banner.hidden = false;
+}
+
+function status(message, tone = 'info') {
+  const el = $('.fb-status', ui.toolbar);
+  if (!el) return;
+  el.textContent = message;
+  el.dataset.tone = tone;
+}
+
+function renderToolbar() {
+  const dirty = isDirty();
+  const canSave = state.mode === 'da' && state.wb && dirty && !state.saving;
+  ui.toolbar.textContent = '';
+  ui.toolbar.append(
+    h('h1', { class: 'fb-title' }, 'Form Builder'),
+    h('button', {
+      type: 'button', class: 'fb-path', onclick: openDialog, title: 'Open another form',
+    }, state.path ? `${state.path}.json` : 'Open a form…'),
+    h('span', { class: 'fb-dirty' }, state.wb && dirty ? '● Unsaved changes' : ''),
+    h('span', { class: 'fb-spacer' }),
+    h('span', { class: 'fb-status', role: 'status' }),
+    h('button', {
+      type: 'button', class: 'fb-button', disabled: !state.undo.length, onclick: () => restore(state.undo, state.redo), title: 'Undo (Ctrl+Z)',
+    }, 'Undo'),
+    h('button', {
+      type: 'button', class: 'fb-button', disabled: !state.redo.length, onclick: () => restore(state.redo, state.undo), title: 'Redo (Ctrl+Shift+Z)',
+    }, 'Redo'),
+    h('button', {
+      type: 'button',
+      class: 'fb-button fb-primary',
+      disabled: !canSave,
+      onclick: () => save(),
+      title: state.mode === 'da' ? 'Save to Document Authoring (Ctrl+S)' : 'Open the builder from Document Authoring to save',
+    }, state.saving ? 'Saving…' : 'Save'),
+  );
+  if (state.mode !== 'da') status(READ_ONLY);
+}
+
+/* ------------------------------------------------------------------------------------ */
+/* open / load / save                                                                   */
+/* ------------------------------------------------------------------------------------ */
+
+async function load(path) {
+  const clean = normalisePath(path);
+  status(`Opening ${clean}…`);
+  let wb;
+  try {
+    wb = await fetchSheet(clean);
+  } catch (e) {
+    status(e.message, 'error');
+    return false;
+  }
+  Object.assign(state, {
+    path: clean, wb, saved: JSON.parse(JSON.stringify(wb)), undo: [], redo: [], selected: '',
+  });
+  remember(clean);
+  const url = new URL(window.location.href);
+  url.searchParams.set('form', clean);
+  window.history.replaceState(null, '', url);
+  state.tree = buildTree(state.wb);
+  state.selected = state.tree.forms[0]?.key || '';
+  renderOutline();
+  renderSettings();
+  renderToolbar();
+  sendRender();
+  status(state.mode === 'da' ? '' : READ_ONLY);
+  const backup = readStore(storageKey(clean), null);
+  if (backup?.wb && !sameContent(backup.wb, wb)) {
+    const stale = !sameContent(backup.saved, wb);
+    showBanner(
+      stale
+        ? 'You have unsaved changes from an earlier visit, but the sheet has changed since. Restoring them would overwrite those changes when you save.'
+        : `You have unsaved changes from ${new Date(backup.at).toLocaleString()}.`,
+      [['Restore them', () => { edit(() => { state.wb = backup.wb; }, { settings: true }); }],
+        ['Discard', () => writeStore(storageKey(clean), undefined)]],
+      stale ? 'warn' : 'info',
+    );
+  }
+  return true;
+}
+
+async function save(force = false) {
+  if (state.mode !== 'da' || state.saving) return;
+  state.saving = true;
+  renderToolbar();
+  status('Saving…');
+  try {
+    if (!force) {
+      const latest = await fetchSheet(state.path);
+      if (!sameContent(latest, state.saved)) {
+        state.saving = false;
+        renderToolbar();
+        showBanner(
+          'Someone changed this sheet since you opened it. Saving now would overwrite their changes.',
+          [['Save anyway', () => save(true)], ['Load their version (lose mine)', () => load(state.path)]],
+          'warn',
+        );
+        status('Not saved.', 'error');
+        return;
+      }
+    }
+    const out = serialize(state.wb);
+    const body = new FormData();
+    body.append('data', new Blob([JSON.stringify(out)], { type: 'application/json' }));
+    const resp = await fetch(sourceUrl(state.path), { method: 'POST', headers: authHeaders(), body });
+    if (!resp.ok) throw new Error(resp.status === 401 || resp.status === 403 ? 'You don\'t have permission to save this sheet.' : `Save failed (${resp.status}).`);
+    state.saved = JSON.parse(JSON.stringify(out));
+    writeStore(storageKey(state.path), undefined);
+    status('Saved. Preview the sheet in Document Authoring to update the site preview.', 'ok');
+  } catch (e) {
+    status(e.message, 'error');
+  } finally {
+    state.saving = false;
+    renderToolbar();
+  }
+}
+
+function openDialog() {
+  const input = h('input', {
+    type: 'text', id: 'fb-open-path', placeholder: '/drafts/udit/my-form', value: state.path,
+  });
+  const list = h('ul', { class: 'fb-file-list' });
+  const folder = h('input', { type: 'text', id: 'fb-open-folder', value: state.path ? state.path.replace(/\/[^/]*$/, '') || '/' : '/forms' });
+  const message = h('p', { class: 'fb-hint' });
+  const dialog = h('dialog', { class: 'fb-dialog', 'aria-labelledby': 'fb-open-title' });
+  const close = () => { dialog.close(); dialog.remove(); };
+  const open = async (path) => {
+    if (isDirty() && !window.confirm('Discard your unsaved changes?')) return; // eslint-disable-line no-alert
+    if (await load(path)) close();
+    else message.textContent = $('.fb-status', ui.toolbar)?.textContent || 'Could not open that form.';
+  };
+  const fileItem = (path) => h('li', {}, h('button', { type: 'button', class: 'fb-link', onclick: () => open(path) }, `${path}.json`));
+  const browse = async () => {
+    list.textContent = '';
+    try {
+      const items = await listFolder(normalisePath(folder.value));
+      const files = items.filter((i) => i.ext === 'json').map((i) => i.path.replace(/\.json$/, ''));
+      if (!files.length) list.append(h('li', { class: 'fb-hint' }, 'No sheets in this folder.'));
+      files.forEach((f) => list.append(fileItem(f)));
+    } catch (e) {
+      list.append(h('li', { class: 'fb-hint' }, e.message));
+    }
+  };
+  const recent = readStore(RECENT_KEY, []);
+  dialog.append(
+    h('h2', { id: 'fb-open-title' }, 'Open a form'),
+    h('form', {
+      method: 'dialog',
+      onsubmit: (e) => { e.preventDefault(); open(input.value); },
+    }, h('label', { htmlFor: 'fb-open-path' }, 'Sheet path'), h('div', { class: 'fb-row' }, input, h('button', { type: 'submit', class: 'fb-button fb-primary' }, 'Open'))),
+    message,
+    recent.length ? h('div', {}, h('h3', {}, 'Recent'), h('ul', { class: 'fb-file-list' }, recent.map(fileItem))) : null,
+    state.mode === 'da' ? h('div', {}, h('h3', {}, 'Browse'), h('form', {
+      class: 'fb-row', onsubmit: (e) => { e.preventDefault(); browse(); },
+    }, h('label', { htmlFor: 'fb-open-folder', class: 'fb-visually-hidden' }, 'Folder'), folder, h('button', { type: 'submit', class: 'fb-button' }, 'List')), list) : h('p', { class: 'fb-hint' }, 'Browsing folders works when the builder is opened from Document Authoring.'),
+    h('div', { class: 'fb-dialog-actions' }, h('button', { type: 'button', class: 'fb-button', onclick: close }, 'Cancel')),
+  );
+  dialog.addEventListener('cancel', () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+  if (state.mode === 'da') browse();
+}
+
+/* ------------------------------------------------------------------------------------ */
+/* outline                                                                              */
+/* ------------------------------------------------------------------------------------ */
+
+const typeOf = (node) => {
+  if (node.type === 'form') return 'Form';
+  if (node.type === 'broken') return 'Problem';
+  const t = TYPES[node.kind];
+  return t.typeLabel ? t.typeLabel(node.row) : t.label;
+};
+const labelOf = (node) => {
+  if (node.type === 'broken') return node.id || '(no ID)';
+  const t = TYPES[node.kind];
+  return text(node.row[t.labelCol]) || text(node.row[t.nameCol]) || node.id;
+};
+/** The data name the block gives a field (what Show-when rules refer to). */
+const dataName = (node) => {
+  if (!node.row || !TYPES[node.kind]?.nameCol) return '';
+  if (node.kind === 'form-options') return text(node.row['API Element Name']) || text(node.row['Element name']);
+  return text(node.row[TYPES[node.kind].nameCol]);
+};
+const parentOf = (node) => state.tree.nodes.get(keyOf('form-container', node.parentId));
+
+function select(key, { scroll = true } = {}) {
+  state.selected = key;
+  app.querySelectorAll('.fb-node-row[aria-current]').forEach((el) => el.removeAttribute('aria-current'));
+  app.querySelectorAll('.fb-node-row').forEach((el) => {
+    if (el.dataset.key === key) el.setAttribute('aria-current', 'true');
+  });
+  renderSettings();
+  ui.frame.contentWindow?.postMessage({ type: 'fb-select', key, scroll }, window.location.origin);
+}
+
+/** Where a new item goes: after the selected field, inside the selected section/form. */
+function insertionPoint() {
+  const node = state.tree.nodes.get(state.selected);
+  if (!node || node.type === 'broken') return { containerId: state.tree.forms[0]?.id, afterKey: null };
+  if (node.kind === 'form-container') return { containerId: node.id, afterKey: null };
+  return { containerId: node.parentId, afterKey: node.key };
+}
+
+function addItem(item) {
+  const { containerId, afterKey } = insertionPoint();
+  if (!containerId) return;
+  const values = { ...item.values };
+  const type = TYPES[item.kind];
+  if (type.nameCol) values[type.nameCol] = camelCase(values[type.labelCol]);
+  const key = edit(() => addNode(state.wb, item.kind, containerId, values, {
+    afterKey, columns: type.columns,
+  }));
+  // make the new field's "Saved as" unique as well
+  const node = state.tree.nodes.get(key);
+  const col = TYPES[item.kind].nameCol;
+  if (col) {
+    const names = new Set([...state.tree.nodes.values()]
+      .filter((n) => n !== node && n.row && TYPES[n.kind]?.nameCol)
+      .map(dataName));
+    let name = node.row[col];
+    for (let i = 2; names.has(name); i += 1) name = `${node.row[col]}${i}`;
+    node.row[col] = name;
+  }
+  select(key);
+  changed();
+}
+
+let dragKey = '';
+function dropZone(e, row) {
+  const box = row.getBoundingClientRect();
+  const y = (e.clientY - box.top) / box.height;
+  const node = state.tree.nodes.get(row.dataset.key);
+  if (node.type === 'form') return 'into';
+  if (node.kind === 'form-container') {
+    if (y < 0.3) return 'before';
+    return y > 0.7 ? 'after' : 'into';
+  }
+  return y < 0.5 ? 'before' : 'after';
+}
+
+function drop(targetKey, zone) {
+  const target = state.tree.nodes.get(targetKey);
+  if (!target || !dragKey || dragKey === targetKey) return;
+  const ok = edit(() => {
+    if (zone === 'into') return moveNode(state.wb, dragKey, target.id, null);
+    const parent = parentOf(target);
+    if (!parent) return false;
+    if (zone === 'before') return moveNode(state.wb, dragKey, parent.id, target.key);
+    const sibs = parent.children;
+    const next = sibs[sibs.indexOf(target) + 1];
+    return moveNode(state.wb, dragKey, parent.id, next && next.key !== dragKey ? next.key : null);
+  });
+  if (!ok) {
+    state.undo.pop();
+    status('A section can\'t be moved inside itself.', 'error');
+  }
+  select(dragKey, { scroll: false });
+}
+
+function nodeRow(node, depth) {
+  const flags = [];
+  if (node.row && text(node.row.Conditions)) flags.push(h('span', { class: 'fb-flag', title: `Show when: ${ruleSummary(node.row)}` }, '⚡'));
+  if (node.row && TYPES[node.kind] && /^(true|yes)$/i.test(text(node.row.Required))) flags.push(h('span', { class: 'fb-flag fb-req', title: 'Required' }, '*'));
+  if (node.type === 'broken') flags.push(h('span', { class: 'fb-flag fb-warn', title: node.problem }, '⚠'));
+  if (node.implicit) flags.push(h('span', { class: 'fb-flag', title: 'Not listed in the order tab: shown at the end of its parent, full width.' }, '↧'));
+  const movable = node.type !== 'form';
+  const row = h(
+    'div',
+    {
+      class: `fb-node-row fb-type-${node.type}`,
+      dataset: { key: node.key },
+      draggable: movable,
+      style: `--depth: ${depth}`,
+      'aria-current': state.selected === node.key ? 'true' : null,
+    },
+    movable ? h('span', { class: 'fb-handle', 'aria-hidden': 'true' }, '⠿') : null,
+    h('button', {
+      type: 'button', class: 'fb-node', onclick: () => select(node.key), title: node.problem || null,
+    }, h('span', { class: 'fb-badge' }, typeOf(node)), h('span', { class: 'fb-node-label' }, labelOf(node)), flags),
+    movable ? h(
+      'span',
+      { class: 'fb-node-actions' },
+      h('button', {
+        type: 'button', class: 'fb-icon', 'aria-label': `Move ${labelOf(node)} up`, onclick: () => { edit(() => nudgeNode(state.wb, node.key, -1)); },
+      }, '↑'),
+      h('button', {
+        type: 'button', class: 'fb-icon', 'aria-label': `Move ${labelOf(node)} down`, onclick: () => { edit(() => nudgeNode(state.wb, node.key, 1)); },
+      }, '↓'),
+    ) : null,
+  );
+  if (movable) {
+    row.addEventListener('dragstart', (e) => {
+      dragKey = node.key;
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', node.key);
+      row.classList.add('fb-dragging');
+    });
+    row.addEventListener('dragend', () => {
+      dragKey = '';
+      app.querySelectorAll('.fb-dragging, [data-drop]').forEach((el) => { el.classList.remove('fb-dragging'); delete el.dataset.drop; });
+    });
+  }
+  row.addEventListener('dragover', (e) => {
+    if (!dragKey || dragKey === node.key) return;
+    e.preventDefault();
+    row.dataset.drop = dropZone(e, row);
+  });
+  row.addEventListener('dragleave', () => { delete row.dataset.drop; });
+  row.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const zone = dropZone(e, row);
+    delete row.dataset.drop;
+    drop(node.key, zone);
+  });
+  return row;
+}
+
+function nodeTree(node, depth) {
+  const li = h('li', { class: 'fb-tree-item' }, nodeRow(node, depth));
+  if (node.children) {
+    const ul = h('ul', { class: 'fb-tree' });
+    node.children.forEach((c) => ul.append(nodeTree(c, depth + 1)));
+    if (!node.children.length) ul.append(h('li', { class: 'fb-empty', style: `--depth: ${depth + 1}` }, 'Empty: drop fields here, or select it and use + Add.'));
+    li.append(ul);
+  }
+  return li;
+}
+
+function renderOutline() {
+  ui.outline.textContent = '';
+  if (!state.wb) {
+    ui.outline.append(h('p', { class: 'fb-hint' }, 'Open a form to start.'));
+    return;
+  }
+  const menuId = nextId('fb-add');
+  const menu = h('div', {
+    class: 'fb-add-menu', id: menuId, hidden: true, role: 'menu',
+  }, ADD_MENU.map((item) => h('button', {
+    type: 'button',
+    role: 'menuitem',
+    class: 'fb-add-item',
+    onclick: () => { menu.hidden = true; addItem(item); },
+  }, item.label)));
+  const addButton = h('button', {
+    type: 'button',
+    class: 'fb-button fb-primary',
+    'aria-haspopup': 'menu',
+    'aria-controls': menuId,
+    onclick: () => { menu.hidden = !menu.hidden; addButton.setAttribute('aria-expanded', String(!menu.hidden)); },
+  }, '+ Add');
+  const where = insertionPoint();
+  const target = state.tree.nodes.get(keyOf('form-container', where.containerId));
+  ui.outline.append(
+    h('div', { class: 'fb-outline-head' }, addButton, h('span', { class: 'fb-hint' }, target ? `into “${labelOf(target)}”` : '')),
+    menu,
+    h('ul', { class: 'fb-tree fb-root' }, state.tree.forms.map((f) => nodeTree(f, 0))),
+  );
+  if (state.tree.orphans.length) {
+    ui.outline.append(h('h2', { class: 'fb-outline-sub' }, 'Not placed'), h('ul', { class: 'fb-tree' }, state.tree.orphans.map((n) => nodeTree(n, 0))));
+  }
+}
+
+/* ------------------------------------------------------------------------------------ */
+/* settings                                                                             */
+/* ------------------------------------------------------------------------------------ */
+
+/** Plain-English summary of a Show-when rule, e.g. "role is HEAD or role is ASSISTANT". */
+function ruleSummary(row) {
+  const clauses = String(row.Conditions || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    .map((l) => {
+      const m = l.match(/^([\w.[\]-]+)\s*(!=|=)\s*(.*)$/);
+      if (!m) return `⚠ "${l}"`;
+      const [, field, op, value] = m;
+      if (!value) return `${field} ${op === '=' ? 'is empty' : 'is not empty'}`;
+      return `${field} ${op === '=' ? 'is' : 'is not'} ${value}`;
+    });
+  return clauses.join(/^(or|\|\|)$/i.test(text(row['Logical Operator'])) ? ' or ' : ' and ');
+}
+
+/** Re-render settings (a select/toggle can change which settings apply), keeping focus. */
+function refreshSettings(focusId) {
+  const col = document.getElementById(focusId)?.dataset.col;
+  renderSettings();
+  if (col) ui.settings.querySelector(`[data-col="${CSS.escape(col)}"]`)?.focus();
+}
+
+/** A discrete change (toggle, select, list edit) = exactly one undo step. */
+function commitCell(row, col, value) {
+  state.typing = false;
+  setCell(row, col, value);
+  state.typing = false;
+}
+
+function setCell(row, col, value) {
+  if (!state.typing) {
+    snapshot();
+    state.typing = true;
+  }
+  row[col] = value;
+  changed();
+}
+
+function control(row, f, node) {
+  const id = nextId('fb-f');
+  const value = String(row[f.col] ?? '');
+  const hint = f.hint ? h('p', { class: 'fb-hint', id: `${id}-hint` }, f.hint) : null;
+  const described = hint ? `${id}-hint` : null;
+  const onText = (e) => setCell(row, f.col, e.target.value);
+  const wrap = (input, inline = false) => h(
+    'div',
+    { class: `fb-field${inline ? ' fb-field-inline' : ''}` },
+    inline ? null : h('label', { htmlFor: id }, f.label),
+    input,
+    inline ? h('label', { htmlFor: id }, f.label) : null,
+    hint,
+  );
+  switch (f.input) {
+    case 'toggle':
+      return wrap(h('input', {
+        type: 'checkbox',
+        id,
+        checked: isOn(value),
+        'aria-describedby': described,
+        dataset: { col: f.col },
+        onchange: (e) => { commitCell(row, f.col, e.target.checked ? 'true' : ''); refreshSettings(id); },
+      }), true);
+    case 'select': {
+      const opts = [...f.options];
+      const match = opts.find(([v]) => v.toLowerCase() === value.toLowerCase());
+      if (value && !match) opts.push([value, value]);
+      const picker = h('select', {
+        id,
+        'aria-describedby': described,
+        dataset: { col: f.col },
+        onchange: (e) => { commitCell(row, f.col, e.target.value); refreshSettings(id); },
+      }, opts.map(([v, l]) => h('option', { value: v, selected: match ? v === match[0] : v === value }, l)));
+      return wrap(picker);
+    }
+    case 'textarea':
+      return wrap(h('textarea', {
+        id, rows: 3, value, placeholder: f.placeholder, 'aria-describedby': described, oninput: onText,
+      }));
+    case 'number':
+      return wrap(h('input', {
+        type: 'number', id, value, min: f.min, max: f.max, placeholder: f.placeholder, 'aria-describedby': described, oninput: onText,
+      }));
+    case 'options':
+      return optionsEditor(row, f, id);
+    case 'rule':
+      return ruleEditor(row, node, id);
+    default:
+      return wrap(h('input', {
+        type: 'text', id, value, placeholder: f.placeholder, 'aria-describedby': described, oninput: onText,
+      }));
+  }
+}
+
+function optionsEditor(row, f, id) {
+  const parse = () => String(row[f.col] || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    .map((l) => {
+      const at = l.lastIndexOf('|');
+      return at < 0 ? { label: l, value: '' } : { label: l.slice(0, at).trim(), value: l.slice(at + 1).trim() };
+    });
+  let items = parse();
+  const write = (discrete = false) => {
+    (discrete ? commitCell : setCell)(row, f.col, items.filter((o) => o.label || o.value)
+      .map((o) => (o.value && o.value !== o.label ? `${o.label} | ${o.value}` : o.label || o.value)).join('\n'));
+  };
+  const list = h('ol', { class: 'fb-options', 'aria-labelledby': `${id}-label` });
+  const raw = h('textarea', {
+    id: `${id}-raw`,
+    rows: 6,
+    hidden: true,
+    'aria-label': 'Options as text, one per line: Label | saved value',
+    oninput: (e) => { setCell(row, f.col, e.target.value); items = parse(); },
+  });
+  const draw = () => {
+    list.textContent = '';
+    items.forEach((o, i) => {
+      const move = (d) => {
+        const j = i + d;
+        if (j < 0 || j >= items.length) return;
+        [items[i], items[j]] = [items[j], items[i]];
+        write(true);
+        draw();
+      };
+      list.append(h(
+        'li',
+        { class: 'fb-option' },
+        h('input', {
+          type: 'text',
+          value: o.label,
+          'aria-label': `Option ${i + 1} label`,
+          placeholder: 'Label',
+          oninput: (e) => { o.label = e.target.value; write(); },
+        }),
+        h('input', {
+          type: 'text',
+          value: o.value,
+          'aria-label': `Option ${i + 1} saved value`,
+          placeholder: 'Saved as (same as label)',
+          oninput: (e) => { o.value = e.target.value; write(); },
+        }),
+        h('button', {
+          type: 'button', class: 'fb-icon', 'aria-label': `Move option ${i + 1} up`, onclick: () => move(-1),
+        }, '↑'),
+        h('button', {
+          type: 'button', class: 'fb-icon', 'aria-label': `Move option ${i + 1} down`, onclick: () => move(1),
+        }, '↓'),
+        h('button', {
+          type: 'button',
+          class: 'fb-icon',
+          'aria-label': `Remove option ${i + 1}`,
+          onclick: () => { items.splice(i, 1); write(true); draw(); },
+        }, '×'),
+      ));
+    });
+  };
+  draw();
+  const asText = h('button', {
+    type: 'button',
+    class: 'fb-link',
+    'aria-expanded': 'false',
+    onclick: () => {
+      raw.hidden = !raw.hidden;
+      list.hidden = !raw.hidden;
+      asText.setAttribute('aria-expanded', String(!raw.hidden));
+      asText.textContent = raw.hidden ? 'Edit as text' : 'Back to list';
+      if (raw.hidden) { items = parse(); draw(); } else raw.value = String(row[f.col] || '');
+    },
+  }, 'Edit as text');
+  return h(
+    'div',
+    { class: 'fb-field' },
+    h('span', { class: 'fb-label', id: `${id}-label` }, f.label),
+    list,
+    raw,
+    h('div', { class: 'fb-row' }, h('button', {
+      type: 'button',
+      class: 'fb-button',
+      onclick: () => { items.push({ label: `Option ${items.length + 1}`, value: '' }); write(true); draw(); },
+    }, '+ Add option'), asText),
+    h('p', { class: 'fb-hint' }, 'Leave "Saved as" empty when the saved value is the same as the label.'),
+  );
+}
+
+/** Interim rule editor (the visual rule builder comes next): text + ALL/ANY + summary. */
+function ruleEditor(row, node, id) {
+  const summary = h('p', { class: 'fb-rule-summary' });
+  const refresh = () => {
+    summary.textContent = text(row.Conditions) ? `Shown when ${ruleSummary(row)}.` : 'Always shown.';
+  };
+  refresh();
+  const names = [...new Set([...state.tree.nodes.values()]
+    .filter((n) => n !== node && n.type === 'field' && n.kind !== 'form-button')
+    .map(dataName).filter(Boolean))];
+  return h(
+    'div',
+    { class: 'fb-field' },
+    h('label', { htmlFor: id }, 'Conditions (one per line)'),
+    h('textarea', {
+      id,
+      rows: 3,
+      value: String(row.Conditions || ''),
+      placeholder: 'role = HEAD',
+      'aria-describedby': `${id}-hint`,
+      oninput: (e) => { setCell(row, 'Conditions', e.target.value); refresh(); },
+    }),
+    h('label', { htmlFor: `${id}-op` }, 'Show when'),
+    h('select', {
+      id: `${id}-op`,
+      onchange: (e) => { commitCell(row, 'Logical Operator', e.target.value); refresh(); },
+    }, h('option', { value: 'AND', selected: !/^(or|\|\|)$/i.test(text(row['Logical Operator'])) }, 'ALL conditions are true (AND)'), h('option', { value: 'OR', selected: /^(or|\|\|)$/i.test(text(row['Logical Operator'])) }, 'ANY condition is true (OR)')),
+    summary,
+    h('p', { class: 'fb-hint', id: `${id}-hint` }, 'Write field = value, field != value, field = (empty) or field != (not empty). Fields: ', names.join(', ') || 'none yet', '.'),
+  );
+}
+
+function widthGroup(node) {
+  if (!node.orderRow) {
+    return h('p', { class: 'fb-hint' }, 'This section is not listed in the order tab, so it is shown full width at the end of its parent. Move it to place it.');
+  }
+  const cols = gridColumns(state.wb, node.parentId);
+  const names = {
+    2: 'half', 3: 'third', 4: 'quarter',
+  };
+  const fraction = (n, total) => {
+    if (n === total) return ' (full)';
+    const ratio = total / n;
+    if (Number.isInteger(ratio) && names[ratio]) return ` (${names[ratio]})`;
+    if (n * 3 === total * 2) return ' (two thirds)';
+    if (n * 4 === total * 3) return ' (three quarters)';
+    return '';
+  };
+  const inherit = { Desktop: 'Same as tablet', Tablet: 'Same as mobile', Mobile: 'Full width' };
+  return BREAKPOINTS.map(({ key, span }) => {
+    const id = nextId('fb-w');
+    const value = text(node.orderRow[span]).toLowerCase();
+    const opts = [['', inherit[key]], ['full', 'Full width'],
+      ...Array.from({ length: cols[key] }, (_, i) => [String(i + 1), `${i + 1} of ${cols[key]} columns${fraction(i + 1, cols[key])}`])];
+    if (value && !opts.some(([v]) => v === value)) opts.push([value, `${value} (more than this grid has)`]);
+    return h(
+      'div',
+      { class: 'fb-field fb-field-width' },
+      h('label', { htmlFor: id }, key),
+      h('select', {
+        id,
+        onchange: (e) => { commitCell(node.orderRow, span, e.target.value); },
+      }, opts.map(([v, l]) => h('option', { value: v, selected: v === value }, l))),
+    );
+  });
+}
+
+function renderSettings() {
+  ui.settings.textContent = '';
+  state.typing = false;
+  const node = state.tree?.nodes.get(state.selected);
+  if (!node) {
+    ui.settings.append(h('p', { class: 'fb-hint' }, state.wb ? 'Select a field in the outline or the preview.' : ''));
+    return;
+  }
+  if (node.type === 'broken') {
+    ui.settings.append(
+      h('h2', { class: 'fb-settings-title' }, 'Problem'),
+      h('p', {}, node.problem),
+      h('p', { class: 'fb-hint' }, `Order tab row: ${text(node.orderRow?.Container)} · ${text(node.orderRow?.Component)} · ${text(node.orderRow?.ID)}`),
+      h('button', { type: 'button', class: 'fb-button', onclick: () => { edit(() => removeNode(state.wb, node.key), { settings: true }); } }, 'Remove this row'),
+    );
+    return;
+  }
+  const type = TYPES[node.kind];
+  const { row } = node;
+  const label = labelOf(node);
+  const actions = node.type === 'form' ? [] : [
+    h('button', {
+      type: 'button',
+      class: 'fb-button',
+      onclick: () => {
+        const key = edit(() => duplicateNode(state.wb, node.key));
+        if (key) select(key);
+      },
+    }, 'Duplicate'),
+    h('button', {
+      type: 'button',
+      class: 'fb-button fb-danger',
+      onclick: () => {
+        const what = node.children?.length ? `“${label}” and the ${node.children.length} item(s) inside it` : `“${label}”`;
+        if (!window.confirm(`Delete ${what}?`)) return; // eslint-disable-line no-alert
+        const parent = node.parentId;
+        edit(() => removeNode(state.wb, node.key));
+        select(keyOf('form-container', parent));
+      },
+    }, 'Delete'),
+  ];
+  ui.settings.append(h(
+    'div',
+    { class: 'fb-settings-head' },
+    h('p', { class: 'fb-badge' }, typeOf(node)),
+    h('h2', { class: 'fb-settings-title' }, label),
+    h('div', { class: 'fb-row' }, actions),
+  ));
+  const shown = new Set(['ID', 'Parent', 'Logical Operator']);
+  const group = (title, body, open = true) => h('details', { class: 'fb-group', open }, h('summary', {}, title), body);
+  type.groups.forEach((g, i) => {
+    g.fields.forEach((f) => shown.add(f.col));
+    if (g.formOnly && node.type !== 'form') return;
+    if (g.sectionOnly && node.type === 'form') return;
+    const fields = g.fields.filter((f) => !f.when || f.when(row)).map((f) => control(row, f, node));
+    if (!fields.length) return;
+    ui.settings.append(group(g.title, [g.hint ? h('p', { class: 'fb-hint' }, g.hint) : null, fields], g.open !== false));
+    if (i === 0 && node.orderRow !== undefined && node.type !== 'form') ui.settings.append(group('Width', widthGroup(node)));
+  });
+  const others = columnsOf(state.wb, node.kind).filter((c) => !shown.has(c));
+  if (others.length) {
+    ui.settings.append(group('Other columns', others.map((c) => control(row, { col: c, label: c, input: 'text' }, node)), false));
+  }
+  ui.settings.append(h('p', { class: 'fb-hint fb-id' }, `Sheet ID: ${node.id}`));
+}
+
+/* ------------------------------------------------------------------------------------ */
+/* preview messaging                                                                    */
+/* ------------------------------------------------------------------------------------ */
+
+function sendRender() {
+  if (!ui?.previewReady || !state.wb) return;
+  ui.frame.contentWindow.postMessage({
+    type: 'fb-render', workbook: serialize(state.wb), map: renderMap(state.tree), selected: state.selected,
+  }, window.location.origin);
+}
+
+function sendShowHidden() {
+  ui.frame.contentWindow?.postMessage({ type: 'fb-show-hidden', on: state.showHidden }, window.location.origin);
+}
+
+window.addEventListener('message', (e) => {
+  if (e.origin !== window.location.origin || e.source !== ui?.frame.contentWindow) return;
+  const msg = e.data || {};
+  if (msg.type === 'fb-ready') {
+    ui.previewReady = true;
+    sendShowHidden();
+    sendRender();
+  }
+  if (msg.type === 'fb-select' && state.tree?.nodes.has(msg.key)) {
+    select(msg.key, { scroll: false });
+    app.querySelector('.fb-node-row[aria-current]')?.scrollIntoView({ block: 'nearest' });
+  }
+  if (msg.type === 'fb-error') status(`Preview error: ${msg.message}`, 'error');
+});
+
+/* ------------------------------------------------------------------------------------ */
+/* keyboard + leave protection                                                          */
+/* ------------------------------------------------------------------------------------ */
+
+document.addEventListener('keydown', (e) => {
+  const mod = e.metaKey || e.ctrlKey;
+  if (!mod) return;
+  const k = e.key.toLowerCase();
+  if (k === 's') {
+    e.preventDefault();
+    save();
+  }
+  const inField = e.target.closest('input, textarea, select');
+  if (inField) return; // text fields keep their own undo
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); restore(state.undo, state.redo); }
+  if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); restore(state.redo, state.undo); }
+});
+document.addEventListener('focusout', () => { state.typing = false; });
+window.addEventListener('beforeunload', (e) => { if (isDirty()) e.preventDefault(); });
+
+/* ------------------------------------------------------------------------------------ */
+/* start                                                                                */
+/* ------------------------------------------------------------------------------------ */
+
+(async function init() {
+  buildShell();
+  renderToolbar();
+  renderOutline();
+  renderSettings();
+  await connect();
+  renderToolbar();
+  const params = new URLSearchParams(window.location.search);
+  const start = params.get('form') || readStore(RECENT_KEY, [])[0];
+  if (!start || !(await load(start))) openDialog();
+}());
