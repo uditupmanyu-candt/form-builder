@@ -3,12 +3,13 @@
  * "Forms" library plugin. Uses the signed-in author's token from the DA App SDK; nothing is
  * stored in the code. Outside Document Authoring `connect()` returns null.
  */
-import { serialize, text } from './model.js';
+import { rows, serialize, text } from './model.js';
 import { TYPES } from './schema.js';
 
 const SDK_URL = 'https://da.live/nx/utils/sdk.js';
 const SOURCE = 'https://admin.da.live/source';
 const LIST = 'https://admin.da.live/list';
+const ADMIN = 'https://admin.hlx.page';
 
 /** Default folder for new forms (authors can change it). */
 export const FORMS_FOLDER = '/drafts/udit/form';
@@ -95,6 +96,12 @@ export function isFormWorkbook(json) {
   return Object.keys(json || {}).some((k) => k.replace(/[\s_]+/g, '-').toLowerCase() === 'form-container');
 }
 
+/** The branch this code is served from: feature-form-poc--site--org.aem.page → feature-form-poc. */
+export function codeRef() {
+  const m = window.location.hostname.match(/^([^.]+?)--[^.]+--[^.]+\.aem\.(page|live)$/);
+  return m ? m[1] : '';
+}
+
 export function client({ org, repo, token }) {
   const auth = { Authorization: `Bearer ${token}` };
   const url = (path, ext = 'json') => `${SOURCE}/${org}/${repo}${path}.${ext}`;
@@ -128,6 +135,26 @@ export function client({ org, repo, token }) {
       if (!resp.ok) throw new Error(`Save failed (${resp.status}).`);
       return JSON.parse(json);
     },
+    /**
+     * Preview one file (page or sheet) on the preview site (…aem.page). Never publishes.
+     * `path` is the file's path: /folder/page (pages) or /folder/sheet.json (sheets).
+     */
+    async preview(path, ref = codeRef() || 'main') {
+      let resp;
+      try {
+        resp = await fetch(`${ADMIN}/preview/${org}/${repo}/${ref}${path}`, { method: 'POST', headers: auth });
+      } catch {
+        return { ok: false, message: 'Could not reach the preview service.' };
+      }
+      if (resp.ok) return { ok: true };
+      const reason = resp.headers.get('x-error') || '';
+      const message = {
+        401: 'You are not signed in for previewing.',
+        403: 'You don\'t have permission to preview this.',
+        404: 'Not found in Document Authoring.',
+      }[resp.status] || `Preview failed (${resp.status})${reason ? `: ${reason}` : ''}.`;
+      return { ok: false, status: resp.status, message };
+    },
     async list(folder) {
       const resp = await fetch(`${LIST}/${org}/${repo}${folder}`, { headers: auth });
       if (resp.status === 404) return [];
@@ -144,18 +171,33 @@ export function client({ org, repo, token }) {
   };
 }
 
-/** The branch this code is served from: feature-form-poc--site--org.aem.page → feature-form-poc. */
-export function codeRef() {
-  const m = window.location.hostname.match(/^([^.]+?)--[^.]+--[^.]+\.aem\.(page|live)$/);
-  return m ? m[1] : '';
+/**
+ * The other sheets a form needs on the preview site: option lists (dropdown "Datasource")
+ * and sample data ("Preview Data"). Only same-site paths (starting with /) are returned.
+ * → [{ path: '/forms/data/us-states.json', why: 'Options for "State"' }]
+ */
+export function sheetDependencies(wb) {
+  const out = new Map();
+  const add = (value, why) => {
+    const v = text(value);
+    if (!v.startsWith('/') || v.startsWith('//')) return;
+    const path = v.split(/[?#]/)[0];
+    if (!out.has(path)) out.set(path, why);
+  };
+  rows(wb, 'form-dropdown').forEach((r) => {
+    if (/^datasource$/i.test(text(r.Source))) add(r.Datasource, `Options for "${text(r.Title) || text(r.ID)}"`);
+  });
+  rows(wb, 'form-container').forEach((r) => add(r['Preview Data'], 'Sample data (shown while signed out)'));
+  return [...out].map(([path, why]) => ({ path, why }));
 }
 
 /** Link that opens the Form Builder (inside Document Authoring) on a form. */
-export function builderUrl({ org, repo }, path) {
+export function builderUrl({ org, repo }, path, page = '') {
   const ref = codeRef();
   const params = new URLSearchParams();
   if (ref && ref !== 'main') params.set('ref', ref);
   params.set('form', path);
+  if (page) params.set('page', page);
   return `https://da.live/app/${org}/${repo}/tools/form-builder?${params}`;
 }
 

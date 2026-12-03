@@ -24,7 +24,7 @@ import {
 import { normaliseOptions } from '../../blocks/form-container/form-utils.js';
 import {
   FORMS_FOLDER, STARTERS, client, connect, fileName, isFormWorkbook, loadStarter,
-  normalisePath,
+  normalisePath, sheetDependencies,
 } from './da.js';
 
 const DEVICES = { Desktop: 1280, Tablet: 768, Mobile: 375 };
@@ -117,6 +117,18 @@ function writeStore(key, value) {
     else localStorage.setItem(key, JSON.stringify(value));
   } catch { /* storage full or blocked: backups are best-effort */ }
 }
+const pageKey = (formPath) => `form-builder:page:${state.org}/${state.repo}${formPath}`;
+/** The page that shows this form (from the Forms panel, or typed in the Preview dialog). */
+function pageFor(formPath) {
+  try { return localStorage.getItem(pageKey(formPath)) || ''; } catch { return ''; }
+}
+function setPageFor(formPath, page) {
+  try {
+    if (page) localStorage.setItem(pageKey(formPath), page);
+    else localStorage.removeItem(pageKey(formPath));
+  } catch { /* best-effort */ }
+}
+
 function remember(path) {
   const recent = readStore(RECENT_KEY, []).filter((p) => p !== path);
   writeStore(RECENT_KEY, [path, ...recent].slice(0, 8));
@@ -178,6 +190,7 @@ function renderNodeProblems() {
 }
 
 function changed({ settings = false } = {}) {
+  if (statusLine.tone === 'ok') Object.assign(statusLine, { message: '', tone: 'info' }); // "Saved." no longer true
   state.tree = buildTree(state.wb);
   runChecks();
   if (!state.tree.nodes.has(state.selected)) state.selected = '';
@@ -274,7 +287,10 @@ function showBanner(message, actions = [], tone = 'info') {
   ui.banner.hidden = false;
 }
 
+/** The toolbar message; kept across toolbar redraws. */
+const statusLine = { message: '', tone: 'info' };
 function status(message, tone = 'info') {
+  Object.assign(statusLine, { message, tone });
   const el = $('.fb-status', ui.toolbar);
   if (!el) return;
   el.textContent = message;
@@ -310,6 +326,15 @@ function renderToolbar() {
     }, 'Redo'),
     h('button', {
       type: 'button',
+      class: 'fb-button',
+      disabled: state.mode !== 'da' || !state.wb || state.saving,
+      onclick: previewDialog,
+      title: state.mode === 'da'
+        ? 'Preview the form, the sheets it uses and its page (nothing is published)'
+        : 'Open the builder from Document Authoring to preview',
+    }, 'Preview'),
+    h('button', {
+      type: 'button',
       class: 'fb-button fb-primary',
       disabled: !canSave,
       onclick: () => save(),
@@ -317,6 +342,7 @@ function renderToolbar() {
     }, saveLabel()),
   ].filter(Boolean));
   if (state.mode !== 'da') status(READ_ONLY);
+  else status(statusLine.message, statusLine.tone);
 }
 
 /* ------------------------------------------------------------------------------------ */
@@ -372,7 +398,8 @@ async function load(path) {
 }
 
 async function save(force = false) {
-  if (state.mode !== 'da' || state.saving || !state.wb) return;
+  if (state.mode !== 'da' || state.saving || !state.wb) return false;
+  let ok = false;
   state.saving = true;
   renderToolbar();
   status(state.isNew ? 'Creating the sheet…' : 'Saving…');
@@ -386,7 +413,7 @@ async function save(force = false) {
           'warn',
         );
         status('Not saved.', 'error');
-        return;
+        return false;
       }
     } else if (!force) {
       const latest = await fetchSheet(state.path);
@@ -397,7 +424,7 @@ async function save(force = false) {
           'warn',
         );
         status('Not saved.', 'error');
-        return;
+        return false;
       }
     }
     const created = state.isNew;
@@ -408,15 +435,17 @@ async function save(force = false) {
     url.searchParams.set('form', state.path);
     window.history.replaceState(null, '', url);
     writeStore(storageKey(state.path), undefined);
+    ok = true;
     status(created
-      ? `Created ${state.path}.json. Add it to a page from the editor's Forms panel, then preview.`
-      : 'Saved. Preview the sheet in Document Authoring to update the site preview.', 'ok');
+      ? `Created ${state.path}.json. Use Preview to see it on the site.`
+      : 'Saved. Use Preview to update the preview site.', 'ok');
   } catch (e) {
     status(e.message, 'error');
   } finally {
     state.saving = false;
     renderToolbar();
   }
+  return ok;
 }
 
 function dialogShell(title) {
@@ -497,6 +526,89 @@ function newFormDialog({ keep = false } = {}) {
   document.body.append(dialog);
   dialog.showModal();
   name.focus();
+}
+
+/**
+ * Preview: save first if needed, then preview the form sheet, the sheets it uses and the page
+ * that shows it, one by one, with a result per file. Updates the preview site only.
+ */
+function previewDialog() {
+  const { dialog, close } = dialogShell('Preview');
+  const unsaved = isDirty() || state.isNew;
+  const files = [
+    { path: `${state.path}.json`, why: 'This form', fixed: true },
+    ...sheetDependencies(state.wb).filter((d) => d.path !== `${state.path}.json`),
+  ];
+  const pageInput = h('input', {
+    type: 'text', id: 'fb-preview-page', value: pageFor(state.path), placeholder: '/drafts/udit/my-page',
+  });
+  const list = h('ul', { class: 'fb-preview-list' });
+  const items = files.map((f) => {
+    const box = h('input', { type: 'checkbox', checked: true, disabled: f.fixed });
+    const result = h('span', { class: 'fb-preview-result' });
+    list.append(h('li', {}, h('label', { class: 'fb-check' }, box, h('span', {}, h('strong', {}, f.why), h('span', { class: 'fb-hint' }, f.path))), result));
+    return { ...f, box, result };
+  });
+  const pageResult = h('span', { class: 'fb-preview-result' });
+  const done = h('div', { class: 'fb-preview-done' });
+  const run = h('button', { type: 'submit', class: 'fb-button fb-primary' }, unsaved ? 'Save and preview' : 'Preview');
+  const mark = (el, phase, message) => {
+    el.dataset.state = phase;
+    el.textContent = { busy: '… previewing', ok: '✓ previewed', fail: `✗ ${message}` }[phase];
+  };
+  const start = async (e) => {
+    e.preventDefault();
+    run.disabled = true;
+    done.textContent = '';
+    if (unsaved && !(await save())) {
+      done.append(h('p', { class: 'fb-problem fb-problem-error' }, 'Not previewed: the form could not be saved. See the message in the toolbar.'));
+      run.disabled = false;
+      return;
+    }
+    const page = text(pageInput.value) ? normalisePath(pageInput.value) : '';
+    setPageFor(state.path, page);
+    let failed = 0;
+    const todo = items.filter((i) => i.box.checked).map((i) => ({ path: i.path, el: i.result }));
+    if (page) todo.push({ path: page, el: pageResult });
+    // one at a time: the form sheet first, the page last (so it renders with fresh sheets)
+    await todo.reduce(async (prev, t) => {
+      await prev;
+      mark(t.el, 'busy');
+      const r = await state.da.preview(t.path);
+      if (r.ok) mark(t.el, 'ok');
+      else { failed += 1; mark(t.el, 'fail', r.message); }
+    }, Promise.resolve());
+    run.disabled = false;
+    run.textContent = 'Preview again';
+    done.append(h('p', { class: failed ? 'fb-problem fb-problem-warn' : 'fb-rule-summary' }, failed
+      ? `${failed} of ${todo.length} could not be previewed.`
+      : 'Done. The preview site is updated (nothing was published).'));
+    if (page && pageResult.dataset.state === 'ok') {
+      done.append(h('a', {
+        class: 'fb-button fb-primary', href: `${window.location.origin}${page}`, target: '_blank', rel: 'noopener',
+      }, 'Open the page preview'));
+    }
+    status(failed ? 'Preview finished with problems.' : 'Previewed.', failed ? 'error' : 'ok');
+  };
+  dialog.append(h(
+    'form',
+    { onsubmit: start },
+    unsaved ? h('p', { class: 'fb-hint' }, 'You have unsaved changes: they are saved first.') : null,
+    h('h3', {}, 'Sheets'),
+    list,
+    h('div', { class: 'fb-field' }, h('label', { htmlFor: 'fb-preview-page' }, 'Page with this form (optional)'), h('div', { class: 'fb-row' }, pageInput, pageResult)),
+    h('p', { class: 'fb-hint' }, 'Previewing updates the preview site only. Nothing is published live.'),
+    done,
+    h(
+      'div',
+      { class: 'fb-dialog-actions' },
+      h('button', { type: 'button', class: 'fb-button', onclick: close }, 'Close'),
+      run,
+    ),
+  ));
+  document.body.append(dialog);
+  dialog.showModal();
+  run.focus();
 }
 
 function openDialog() {
@@ -1368,6 +1480,7 @@ window.addEventListener('beforeunload', (e) => { if (isDirty()) e.preventDefault
   renderToolbar();
   const params = new URLSearchParams(window.location.search);
   if (params.has('new')) { newFormDialog(); return; }
+  if (params.get('form') && params.get('page')) setPageFor(normalisePath(params.get('form')), normalisePath(params.get('page')));
   const start = params.get('form') || readStore(RECENT_KEY, [])[0];
   if (!start || !(await load(start))) openDialog();
 }());

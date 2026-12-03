@@ -34,6 +34,19 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 
+/** The page open in the editor (DA passes it in the SDK context), as /folder/page. */
+function currentPage() {
+  const p = text(conn?.context?.path);
+  return p ? normalisePath(p) : '';
+}
+
+/** Remember which page uses a form, so the builder's Preview can include it. */
+function rememberPage(formPath) {
+  const page = currentPage();
+  if (!page) return;
+  try { localStorage.setItem(`form-builder:page:${conn.org}/${conn.repo}${formPath}`, page); } catch { /* best-effort */ }
+}
+
 function remember(path) {
   try {
     const recent = (JSON.parse(localStorage.getItem(RECENT_KEY)) || []).filter((p) => p !== path);
@@ -48,11 +61,11 @@ function done(path, created) {
     h('h1', { class: 'fl-title' }, created ? 'Form created' : 'Form added'),
     h('p', {}, `The form block is in the page, linked to ${path}.json.`),
     h('a', {
-      class: 'fb-button fb-primary fl-wide', href: builderUrl(conn, path), target: '_blank', rel: 'noopener',
+      class: 'fb-button fb-primary fl-wide', href: builderUrl(conn, path, currentPage()), target: '_blank', rel: 'noopener',
     }, 'Open in Form Builder'),
     h('p', { class: 'fb-hint' }, created
-      ? 'The form starts from the starter you picked. Build it in the Form Builder, then preview the form sheet and the page to see it on the site.'
-      : 'Preview the page to see the form on the site.'),
+      ? 'Build it in the Form Builder, then use its Preview button: it previews the form, the sheets it uses and this page.'
+      : 'Save the page, then use Preview in the Form Builder (or preview the page) to see the form on the site.'),
     h('div', { class: 'fb-row' }, h('button', { type: 'button', class: 'fb-button', onclick: render }, 'Add another'), h('button', { type: 'button', class: 'fb-button', onclick: () => conn.actions?.closeLibrary?.() }, 'Close')),
   );
 }
@@ -60,6 +73,7 @@ function done(path, created) {
 function insert(path) {
   conn.actions.sendHTML(blockHtml(path));
   remember(path);
+  rememberPage(path);
 }
 
 function newForm() {

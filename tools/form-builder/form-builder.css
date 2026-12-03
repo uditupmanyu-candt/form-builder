@@ -764,3 +764,48 @@ textarea {
   padding: 0;
   list-style: none;
 }
+
+/* ---- preview dialog ---- */
+.fb-preview-list {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.fb-preview-list li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.fb-preview-list .fb-check {
+  align-items: flex-start;
+  margin: 0;
+}
+
+.fb-preview-list .fb-check > span {
+  display: grid;
+}
+
+.fb-preview-result {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.fb-preview-result[data-state='ok'] {
+  color: var(--fb-ok);
+}
+
+.fb-preview-result[data-state='fail'] {
+  color: var(--fb-danger);
+  white-space: normal;
+}
+
+.fb-preview-done {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
