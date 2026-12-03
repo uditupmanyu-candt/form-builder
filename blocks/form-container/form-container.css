@@ -50,7 +50,9 @@ main .form-container.block {
 .form-container .fc-grid {
   display: grid;
   grid-template-columns: repeat(var(--fc-grid-m, 12), minmax(0, 1fr));
-  gap: var(--fc-gap) var(--gap-xl);
+
+  /* 11 column gaps must fit a phone: 11 x 16px = 176px (32px gaps need 352px) */
+  gap: var(--fc-gap) var(--gap-md);
 }
 
 .form-container .fc-item {
@@ -240,6 +242,7 @@ main .form-container.block {
 @media (width >= 768px) {
   .form-container .fc-grid {
     grid-template-columns: repeat(var(--fc-grid-t, 12), minmax(0, 1fr));
+    column-gap: var(--gap-xl);
   }
 
   .form-container .fc-item {
