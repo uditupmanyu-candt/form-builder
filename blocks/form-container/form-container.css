@@ -1,0 +1,261 @@
+/* form-container — shared frame for all form components (components/*.css hold the rest) */
+
+/* All values the block and its components need are defined here, mapped to this site's
+   dark theme (styles/styles.css). Nothing relies on tokens from other blocks: the `form`
+   block's CSS redefines --border-color on :root and styles `main .form-container`
+   (its own section class), so neither may leak in. */
+.form-container {
+  --gap-xs: 4px;
+  --gap-sm: 8px;
+  --gap-md: 16px;
+  --gap-lg: 24px;
+  --gap-xl: 32px;
+  --gap-2xl: 48px;
+  --transition-fast: 0.2s ease;
+  --button-padding: 14px 22px;
+  --button-font-family: "Graphik Semibold", "Graphik Semibold Fallback", tahoma, arial, sans-serif;
+  --button-font-size: 18px;
+  --button-font-weight: 400;
+  --button-letter-spacing: 0;
+  --button-border-radius: 12px;
+  --button-transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+  --btn-shadow: transparent;
+  --fc-bg: var(--background-color, #000);
+  --fc-fg: var(--text-color, #fff);
+  --fc-muted: #c4c4c4;
+  --fc-field-bg: var(--background-color, #000);
+  --fc-field-border: #818a91;
+  --fc-option-bg: var(--usta-dark-panel, #2d2d2d);
+  --fc-accent: var(--usta-lime, #cfff05);
+  --fc-on-accent: #000;
+  --fc-error: #ff7a66;
+  --fc-radius: 4px;
+  --fc-gap: var(--gap-lg);
+
+  color: var(--fc-fg);
+}
+
+/* the `form` block's CSS paints `main .form-container` white (meant for its section) */
+main .form-container.block {
+  padding: 0;
+  background-color: transparent;
+}
+
+.form-container .fc-form + .fc-form {
+  margin-top: var(--gap-2xl);
+}
+
+/* AEM-style grid: columns per breakpoint from the container's Grid Columns (default 12);
+   each item spans --fc-span-m / -t / -d from the order tab */
+.form-container .fc-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--fc-grid-m, 12), minmax(0, 1fr));
+
+  /* 11 column gaps must fit a phone: 11 x 16px = 176px (32px gaps need 352px) */
+  gap: var(--fc-gap) var(--gap-md);
+}
+
+.form-container .fc-item {
+  grid-column: var(--fc-span-m, 1 / -1);
+  min-width: 0;
+}
+
+.form-container .fc-item[hidden],
+.form-container .fc-section[hidden] {
+  display: none;
+}
+
+.form-container .fc-section > .fc-title {
+  margin: var(--gap-md) 0 var(--gap-md);
+}
+
+.form-container .fc-form-body > .fc-title {
+  margin: 0 0 var(--gap-lg);
+}
+
+.form-container .fc-section-description {
+  margin-bottom: var(--gap-md);
+  color: var(--fc-muted);
+}
+
+.form-container .fc-section-description p {
+  margin: 0 0 var(--gap-sm);
+}
+
+/* label row: label + optional info button */
+.form-container .fc-label-row {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  margin-bottom: var(--gap-sm);
+}
+
+.form-container .fc-label {
+  font-size: var(--body-font-size-s);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.form-container legend.fc-label {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  padding: 0 40px 0 0;
+  margin-bottom: var(--gap-sm);
+}
+
+.form-container .fc-required {
+  color: var(--fc-accent);
+}
+
+.form-container .fc-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.form-container .fc-info {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  font: inherit;
+  font-size: var(--body-font-size-xs);
+  font-weight: 700;
+  line-height: 20px;
+  text-transform: none;
+  color: var(--fc-fg);
+  background: none;
+  border: 1px solid currentcolor;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.form-container .fc-info::before {
+  content: 'i';
+}
+
+.form-container .fc-help-message {
+  margin: 0 0 var(--gap-sm);
+  padding: var(--gap-sm) var(--gap-xs);
+  font-size: var(--body-font-size-s);
+  background: var(--fc-option-bg);
+  border-radius: var(--fc-radius);
+}
+
+.form-container .fc-description {
+  margin-bottom: var(--gap-sm);
+  font-size: var(--body-font-size-s);
+  color: var(--fc-muted);
+}
+
+.form-container .fc-description p {
+  margin: 0 0 var(--gap-sm);
+}
+
+/* shared control look (inputs and selects) */
+.form-container .fc-item input:not([type='radio'], [type='checkbox']),
+.form-container .fc-item select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 16px;
+  font: inherit;
+  color: var(--fc-fg);
+  background: var(--fc-field-bg);
+  border: 1px solid var(--fc-field-border);
+  border-radius: var(--fc-radius);
+}
+
+.form-container .fc-item input:focus-visible,
+.form-container .fc-item select:focus-visible,
+.form-container .fc-item button:focus-visible {
+  outline: 2px solid var(--fc-accent);
+  outline-offset: 2px;
+}
+
+.form-container .fc-item.is-readonly input:not([type='radio'], [type='checkbox']),
+.form-container .fc-item.is-readonly select {
+  color: var(--fc-muted);
+  background: var(--fc-option-bg);
+  border-style: dashed;
+}
+
+.form-container .fc-item.is-locked .fc-label::after {
+  content: ' (locked)';
+  font-weight: 400;
+  text-transform: none;
+  color: var(--fc-muted);
+}
+
+/* errors: only after the user has interacted with the field (or tried to submit) */
+.form-container .fc-error {
+  display: none;
+  margin: var(--gap-sm) 0 0;
+  font-size: var(--body-font-size-s);
+  color: var(--fc-error);
+}
+
+.form-container .fc-error::before {
+  content: '⚠ ';
+}
+
+.form-container .fc-item:has(:user-invalid) .fc-error:not(:empty) {
+  display: block;
+}
+
+.form-container .fc-item input:user-invalid:not([type='radio'], [type='checkbox']),
+.form-container .fc-item select:user-invalid {
+  border: 2px solid var(--fc-error);
+}
+
+/* signed-out / preview notice */
+.form-container .fc-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sm) var(--gap-lg);
+  margin-bottom: var(--gap-xl);
+  padding: var(--gap-md) var(--gap-lg);
+  background: var(--fc-option-bg);
+  border-left: 4px solid var(--fc-accent);
+  border-radius: var(--fc-radius);
+}
+
+.form-container .fc-notice[hidden] {
+  display: none;
+}
+
+.form-container .fc-notice p {
+  margin: 0;
+}
+
+.form-container .fc-signin {
+  font-weight: 700;
+  color: var(--fc-accent);
+}
+
+@media (width >= 768px) {
+  .form-container .fc-grid {
+    grid-template-columns: repeat(var(--fc-grid-t, 12), minmax(0, 1fr));
+    column-gap: var(--gap-xl);
+  }
+
+  .form-container .fc-item {
+    grid-column: var(--fc-span-t, 1 / -1);
+  }
+}
+
+@media (width >= 1024px) {
+  .form-container .fc-grid {
+    grid-template-columns: repeat(var(--fc-grid-d, 12), minmax(0, 1fr));
+  }
+
+  .form-container .fc-item {
+    grid-column: var(--fc-span-d, 1 / -1);
+  }
+}
