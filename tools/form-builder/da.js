@@ -10,6 +10,34 @@ const SDK_URL = 'https://da.live/nx/utils/sdk.js';
 const SOURCE = 'https://admin.da.live/source';
 const LIST = 'https://admin.da.live/list';
 const ADMIN = 'https://admin.hlx.page';
+const API = 'https://api.aem.live';
+
+/**
+ * Where the site's content lives, read from its site configuration (never from fstab.yaml).
+ * 'da'      → classic Document Authoring (admin.da.live)
+ * 'helix6'  → AEM source API (api.aem.live/{org}/sites/{site}/source),
+ *             e.g. content source type "sourcebus"
+ */
+export async function contentBackend({ org, repo, token }) {
+  const auth = token ? { Authorization: `Bearer ${token}` } : {};
+  const isHelix6 = (type, url) => type === 'sourcebus' || String(url || '').startsWith(`${API}/`);
+  try {
+    const resp = await fetch(`${ADMIN}/sidekick/${org}/${repo}/main/config.json`, { headers: auth, cache: 'no-store' });
+    if (resp.ok) {
+      const cfg = await resp.json();
+      return isHelix6(cfg.contentSourceType, cfg.contentSourceUrl) ? 'helix6' : 'da';
+    }
+  } catch { /* try the site config next */ }
+  try {
+    // protected sites can refuse the sidekick config: the site config answers for signed-in admins
+    const resp = await fetch(`${API}/${org}/sites/${repo}/config.json`, { headers: auth, cache: 'no-store' });
+    if (resp.ok) {
+      const source = (await resp.json())?.content?.source || {};
+      return isHelix6(source.type, source.url) ? 'helix6' : 'da';
+    }
+  } catch { /* fall back to classic Document Authoring */ }
+  return 'da';
+}
 
 /** Default folder for new forms (authors can change it). */
 export const FORMS_FOLDER = '/drafts/udit/form';
@@ -69,8 +97,9 @@ export async function connect(timeoutMs = 8000) {
     const timeout = new Promise((_, reject) => { setTimeout(() => reject(new Error('timeout')), timeoutMs); });
     const { context, token, actions } = await Promise.race([sdk, timeout]);
     if (!context?.org || !context?.repo || !token) return null;
+    const backend = await contentBackend({ org: context.org, repo: context.repo, token });
     return {
-      org: context.org, repo: context.repo, token, context, actions,
+      org: context.org, repo: context.repo, token, context, actions, backend,
     };
   } catch {
     return null;
@@ -102,12 +131,55 @@ export function codeRef() {
   return m ? m[1] : '';
 }
 
-export function client({ org, repo, token }) {
+/**
+ * Read/write access to the site's sheets. `backend` comes from contentBackend():
+ * classic Document Authoring (admin.da.live) or the AEM source API (api.aem.live).
+ */
+export function client({
+  org, repo, token, backend = 'da',
+}) {
   const auth = { Authorization: `Bearer ${token}` };
-  const url = (path, ext = 'json') => `${SOURCE}/${org}/${repo}${path}.${ext}`;
+  const helix6 = backend === 'helix6';
+  const base = helix6 ? `${API}/${org}/sites/${repo}/source` : `${SOURCE}/${org}/${repo}`;
+  const url = (path, ext = 'json') => `${base}${path}.${ext}`;
+  /** Save a JSON file: the AEM source API takes the raw body, Document Authoring a form upload. */
+  const write = (path, json) => {
+    if (helix6) {
+      return fetch(url(path), { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: json });
+    }
+    const body = new FormData();
+    body.append('data', new Blob([json], { type: 'application/json' }));
+    return fetch(url(path), { method: 'POST', headers: auth, body });
+  };
+  /** Folder listing in one shape for both APIs: { path (no extension), ext, name }. */
+  const listItems = async (folder) => {
+    if (!helix6) {
+      const resp = await fetch(`${LIST}/${org}/${repo}${folder}`, { headers: auth });
+      if (resp.status === 404) return [];
+      if (!resp.ok) throw new Error(`Could not list ${folder} (${resp.status}).`);
+      const items = await resp.json();
+      return (Array.isArray(items) ? items : []).map((i) => ({
+        path: String(i.path || '').replace(`/${org}/${repo}`, '').replace(/\.[a-z]+$/i, ''),
+        ext: i.ext || '',
+        name: i.name || '',
+      }));
+    }
+    const dir = folder === '/' ? '/' : `${folder}/`;
+    const resp = await fetch(`${base}${dir}`, { headers: auth, cache: 'no-store' });
+    if (resp.status === 404) return [];
+    if (!resp.ok) throw new Error(`Could not list ${folder} (${resp.status}).`);
+    const items = await resp.json();
+    return (Array.isArray(items) ? items : []).map((i) => {
+      const raw = String(i.name || '').replace(/\/$/, ''); // folders end with "/"
+      const m = String(i.name || '').endsWith('/') ? null : raw.match(/^(.*)\.([a-z0-9]+)$/i);
+      const name = m ? m[1] : raw;
+      return { path: name ? `${dir}${name}` : '', ext: m ? m[2].toLowerCase() : '', name };
+    });
+  };
   return {
     org,
     repo,
+    backend,
     async getSheet(path) {
       const resp = await fetch(url(path), { headers: auth, cache: 'no-store' });
       if (resp.status === 404) throw new Error('No sheet at this path.');
@@ -127,10 +199,8 @@ export function client({ org, repo, token }) {
     },
     /** Write a workbook in the exact sheet format (same tabs, columns and order). */
     async putSheet(path, workbook) {
-      const body = new FormData();
       const json = JSON.stringify(serialize(workbook, TAB_COLUMNS));
-      body.append('data', new Blob([json], { type: 'application/json' }));
-      const resp = await fetch(url(path), { method: 'POST', headers: auth, body });
+      const resp = await write(path, json);
       if (resp.status === 401 || resp.status === 403) throw new Error('You don\'t have permission to save here.');
       if (!resp.ok) throw new Error(`Save failed (${resp.status}).`);
       return JSON.parse(json);
@@ -156,17 +226,7 @@ export function client({ org, repo, token }) {
       return { ok: false, status: resp.status, message };
     },
     async list(folder) {
-      const resp = await fetch(`${LIST}/${org}/${repo}${folder}`, { headers: auth });
-      if (resp.status === 404) return [];
-      if (!resp.ok) throw new Error(`Could not list ${folder} (${resp.status}).`);
-      const items = await resp.json();
-      return (Array.isArray(items) ? items : [])
-        .map((i) => ({
-          path: String(i.path || '').replace(`/${org}/${repo}`, '').replace(/\.[a-z]+$/i, ''),
-          ext: i.ext || '',
-          name: i.name || '',
-        }))
-        .filter((i) => i.path);
+      return (await listItems(folder)).filter((i) => i.path);
     },
   };
 }
