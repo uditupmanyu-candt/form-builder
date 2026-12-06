@@ -265,6 +265,81 @@ main .form-container.block {
   border-left: 4px solid var(--fc-accent);
 }
 
+/* pop-up (popup.js, form row "Open As" = popup): the brand's card becomes the pop-up */
+main .form-container.block.fc-has-popup {
+  min-height: 0;
+  padding: 0;
+  background-color: transparent;
+  border-radius: 0;
+}
+
+.form-container .fc-popup {
+  box-sizing: border-box;
+  width: min(1312px, calc(100% - 48px));
+  max-width: none;
+  max-height: calc(100% - 48px);
+  padding: var(--fc-block-padding, 24px);
+  overflow: auto;
+  color: var(--fc-fg);
+  background: var(--fc-block-bg, var(--fc-bg));
+  border: 0;
+  border-radius: var(--fc-block-radius, var(--fc-radius));
+}
+
+.form-container .fc-popup::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+.form-container .fc-popup-close {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  float: right;
+  width: 44px;
+  height: 44px;
+  margin: -8px -8px 0 0;
+  padding: 0;
+  font-size: 32px;
+  line-height: 1;
+  color: var(--fc-fg);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.form-container .fc-popup-launch {
+  min-height: 48px;
+  padding: var(--button-padding);
+  font-family: var(--button-font-family);
+  font-size: var(--button-font-size);
+  text-transform: uppercase;
+  color: var(--fc-on-accent);
+  background: var(--fc-accent);
+  border: 2px solid var(--fc-accent);
+  border-radius: var(--button-border-radius);
+  cursor: pointer;
+}
+
+.form-container .fc-popup-close:focus-visible,
+.form-container .fc-popup-launch:focus-visible {
+  outline: 2px solid var(--fc-focus, var(--fc-accent)); /* a brand on a light card sets --fc-focus */
+  outline-offset: 2px;
+}
+
+/* the Form Builder preview: shown in place, marked as a pop-up */
+.form-container .fc-popup-note {
+  margin: 0 0 var(--gap-sm);
+  font-size: var(--body-font-size-xs);
+  color: var(--fc-muted);
+}
+
+.form-container .fc-popup-inline {
+  width: auto;
+  max-height: none;
+  margin: 0 auto;
+  box-shadow: 0 0 0 1px var(--fc-muted), 0 12px 32px rgb(0 0 0 / 35%);
+}
+
 /* wizard (wizard.js): one step at a time; `hidden` stays reserved for "Show when" rules */
 .form-container .fc-step-inactive,
 .form-container .fc-wizard-wait,

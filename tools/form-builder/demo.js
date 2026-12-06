@@ -43,12 +43,18 @@ const others = el('p', {}, 'Other demos: ', ...DEMOS.filter((d) => d.id !== demo
   i ? ' · ' : '',
   el('a', { href: link(d.id, persona) }, d.label),
 ]));
+// a pop-up form: show how a page link opens it too
+const formRow = await fetch(src).then((r) => r.json()).then((wb) => wb['form-container']?.data?.[0]).catch(() => null);
+const popupLink = /^pop-?up$/i.test(String(formRow?.['Open As'] || '').trim())
+  ? String(formRow?.['Popup Link'] || '').replace(/^#/, '').trim() : '';
+const linkDemo = popupLink ? el('p', {}, 'This form opens as a pop-up. Any link to ', el('code', {}, `#${popupLink}`), ' opens it too, for example: ', el('a', { href: `#${popupLink}` }, 'open it from a link'), '.') : '';
 document.querySelector('main').append(el(
   'div',
   {},
   el('h1', {}, demo.label),
   el('p', {}, demo.description),
   personas,
+  linkDemo,
   block,
   others,
 ));

@@ -13,6 +13,7 @@
 import { conditionNames } from '../../blocks/form-container/conditions.js';
 
 const isNumber = (r) => /^number$/i.test(r.Constraint);
+const isPopup = (r) => /^pop-?up$/i.test(String(r['Open As'] ?? '').trim());
 const isWizard = (r) => /^wizard$/i.test(String(r.Display ?? '').trim());
 /** `when(row, info)`: info.parent = the row of the section around this one (if any). */
 const inWizard = (r, info) => !!info?.parent && isWizard(info.parent);
@@ -50,7 +51,7 @@ export const TYPES = {
   'form-container': {
     label: 'Section',
     labelCol: 'Title',
-    columns: ['ID', 'Parent', 'Title', 'Title Level', 'Description', 'Conditions', 'Logical Operator', 'When hidden for visitor', 'Get data from', 'Populate HTTP method', 'Data Pre-population Endpoint', 'Submit HTTP method', 'Data Submission Endpoint', 'Redirect URL', 'Refresh Page After Submit', 'Clear Form After Submit', 'Post Body Map', 'Submit Data Path', 'Submit Data Name', 'Send back', 'Next Form Page', 'Carry Answers', 'Additional Payload Mapping', 'Init Array Elements', 'Submit Pristine Form', 'Error Map', 'Default Error Message', 'Prepopulated Map', 'API Base', 'Auth Token Key', 'Sign-in Message', 'Sign-in URL', 'Preview Data', 'Aria Label', 'Brand', 'Display', 'Progress', 'Step Label', 'Back Label', 'Next Label', 'Step Error Message', 'Hide Next Until Answered', 'Remember Progress', 'Step Type', 'Desktop Grid Columns', 'Tablet Grid Columns', 'Mobile Grid Columns'],
+    columns: ['ID', 'Parent', 'Title', 'Title Level', 'Description', 'Conditions', 'Logical Operator', 'When hidden for visitor', 'Get data from', 'Populate HTTP method', 'Data Pre-population Endpoint', 'Submit HTTP method', 'Data Submission Endpoint', 'Redirect URL', 'Refresh Page After Submit', 'Clear Form After Submit', 'Post Body Map', 'Submit Data Path', 'Submit Data Name', 'Send back', 'Next Form Page', 'Carry Answers', 'Additional Payload Mapping', 'Init Array Elements', 'Submit Pristine Form', 'Error Map', 'Default Error Message', 'Prepopulated Map', 'API Base', 'Auth Token Key', 'Sign-in Message', 'Sign-in URL', 'Preview Data', 'Aria Label', 'Brand', 'Open As', 'Popup Button Label', 'Popup Link', 'Open Automatically', 'Display', 'Progress', 'Step Label', 'Back Label', 'Next Label', 'Step Error Message', 'Hide Next Until Answered', 'Remember Progress', 'Step Type', 'Desktop Grid Columns', 'Tablet Grid Columns', 'Mobile Grid Columns'],
     groups: [
       {
         title: 'Basics',
@@ -60,6 +61,24 @@ export const TYPES = {
             col: 'Title Level', label: 'Heading level', input: 'select', options: [['h2', 'h2'], ['h3', 'h3'], ['h4', 'h4']],
           },
           description,
+        ],
+      },
+      {
+        title: 'Display',
+        formOnly: true,
+        fields: [
+          {
+            col: 'Open As', label: 'Show the form', input: 'select', options: [['', 'In the page'], ['popup', 'As a pop-up']],
+          },
+          {
+            col: 'Popup Button Label', label: 'Button that opens it', input: 'text', placeholder: 'blank = the form\'s title; - = no button', when: isPopup,
+          },
+          {
+            col: 'Popup Link', label: 'Also opened by links to #', input: 'text', placeholder: 'e.g. quiz (then any link to #quiz opens it)', when: isPopup,
+          },
+          {
+            col: 'Open Automatically', label: 'Open when the page loads', input: 'toggle', when: isPopup,
+          },
         ],
       },
       {

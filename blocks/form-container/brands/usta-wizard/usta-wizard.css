@@ -27,6 +27,7 @@
   --fc-block-padding: 40px 24px;
   --fc-block-radius: 20px;
   --uw-focus: #0373f3;
+  --fc-focus: #0373f3; /* the source's focus blue: visible on the white card */
   --uw-semibold: "Graphik Semibold", "Graphik Semibold Fallback", tahoma, sans-serif;
   --uw-arrow: url("data:image/svg+xml,%3csvg width='23' height='12' viewBox='0 0 23 12' fill='none' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M22.6907 6.03041L16.7585 12H12.3047L16.4965 7.78947H0.496537V4.19649H16.4217L12.3047 0.0608187H16.7585L22.6907 6.03041Z' fill='black'/%3e%3c/svg%3e");
 

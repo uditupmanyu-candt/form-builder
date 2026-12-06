@@ -139,3 +139,13 @@ test('form picker summary', async () => {
   assert.deepEqual(s.visitor, ['visitor.signedIn', 'visitor.package']);
   assert.equal(summariseForm({ data: [] }), null);
 });
+
+test('pop-up checks: no way to open it, and the site\'s own link names', () => {
+  const make = (row) => ({ 'form-container': tab([{ ID: 'f', Title: 'Form', 'Open As': 'popup', ...row }]), order: tab([]) });
+  const p = (row) => checkRules(buildTree(make(row))).filter((x) => x.key === 'form-container:f').map((x) => x.message).join(' | ');
+  assert.match(p({ 'Popup Button Label': '-' }), /can never open it/);
+  assert.match(p({ 'Popup Link': 'quiz' }), /site's own pop-ups/);
+  assert.match(p({ 'Popup Link': '#join-pro' }), /site's own pop-ups/);
+  assert.equal(p({ 'Popup Link': 'usta-quiz' }), '');
+  assert.equal(p({ 'Popup Button Label': '-', 'Open Automatically': 'true' }), '');
+});

@@ -296,6 +296,10 @@ export function visitorLeaks(form, all = descendants(form)) {
   return problems;
 }
 
+// links the site's own pop-ups already answer (scripts/wizard-links.js, WIZARD_FORMS in
+// scripts/membership.js): #join, #join-<package>, #quiz, #onboarding, #schoolProviderType
+const RESERVED_LINK = /^(join|quiz|onboarding|schoolProviderType)(-[a-z-]+)?$/;
+
 const isWizardRow = (row) => /^wizard$/i.test(text(row?.Display));
 const isResultRow = (row) => /^result$/i.test(text(row?.['Step Type']));
 
@@ -434,6 +438,18 @@ export function checkRules(tree, { optionsFor = () => null } = {}) {
     problems.push(...visitorLeaks(form, all));
   });
   problems.push(...wizardProblems(tree));
+  // a pop-up with no button, no #link and no auto-open can never be opened
+  tree.forms.forEach((form) => {
+    const r = form.row || {};
+    if (!/^pop-?up$/i.test(text(r['Open As']))) return;
+    const link = text(r['Popup Link']).replace(/^#/, '');
+    if (RESERVED_LINK.test(link)) {
+      problems.push({ key: form.key, level: 'error', message: `#${link} already opens one of the site's own pop-ups (Join, quiz, onboarding): pick another name, e.g. my-${link}.` });
+    }
+    if (text(r['Popup Button Label']) === '-' && !text(r['Popup Link']) && !/^(true|yes|1)$/i.test(text(r['Open Automatically']))) {
+      problems.push({ key: form.key, level: 'error', message: 'This pop-up has no button, no #link and doesn\'t open by itself, so visitors can never open it.' });
+    }
+  });
   return problems;
 }
 

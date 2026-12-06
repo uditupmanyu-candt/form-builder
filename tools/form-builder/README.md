@@ -102,6 +102,24 @@ A sample data sheet may be key / value rows or a JSON object shaped like the API
 Signed out, or as a test persona, the sample stands in for the API. Swap the API base for the real
 one to go live.
 
+## In the page or as a pop-up
+
+The form's **Display** settings (form row columns):
+
+| Setting | Column | Meaning |
+|---|---|---|
+| Show the form | `Open As` | blank = in the page (as before); `popup` = in a pop-up |
+| Button that opens it | `Popup Button Label` | blank = the form's title; `-` = no button |
+| Also opened by links to # | `Popup Link` | e.g. `usta-quiz`: any link to `#usta-quiz` opens it, and so does opening the page with that hash |
+| Open when the page loads | `Open Automatically` | true / blank |
+
+The pop-up is a modal dialog: the page behind is dimmed and inert, and Escape, × or a click
+outside closes it, with focus going back to what opened it. It uses the brand's card, so the
+"USTA Coaching wizard" look carries over. The builder preview shows it in place, marked as a
+pop-up. **Don't use** `join`, `quiz`, `onboarding` or `schoolProviderType` (or `join-…` and so on) as
+the link name: the site's own pop-ups already answer those links (`scripts/wizard-links.js`). The
+builder flags them.
+
 ## Demo page
 
 `/tools/form-builder/demo.html?form=<starter id>&as=<persona>` shows a built-in starter in a real

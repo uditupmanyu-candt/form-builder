@@ -51,7 +51,11 @@
         "Step Type": "",
         "Desktop Grid Columns": "12",
         "Tablet Grid Columns": "12",
-        "Mobile Grid Columns": "12"
+        "Mobile Grid Columns": "12",
+        "Open As": "popup",
+        "Popup Button Label": "Take the quiz",
+        "Popup Link": "usta-quiz",
+        "Open Automatically": ""
       },
       {
         "ID": "status",
@@ -100,7 +104,11 @@
         "Step Type": "",
         "Desktop Grid Columns": "",
         "Tablet Grid Columns": "",
-        "Mobile Grid Columns": ""
+        "Mobile Grid Columns": "",
+        "Open As": "",
+        "Popup Button Label": "",
+        "Popup Link": "",
+        "Open Automatically": ""
       },
       {
         "ID": "role-now",
@@ -149,7 +157,11 @@
         "Step Type": "",
         "Desktop Grid Columns": "",
         "Tablet Grid Columns": "",
-        "Mobile Grid Columns": ""
+        "Mobile Grid Columns": "",
+        "Open As": "",
+        "Popup Button Label": "",
+        "Popup Link": "",
+        "Open Automatically": ""
       },
       {
         "ID": "role-interest",
@@ -198,7 +210,11 @@
         "Step Type": "",
         "Desktop Grid Columns": "",
         "Tablet Grid Columns": "",
-        "Mobile Grid Columns": ""
+        "Mobile Grid Columns": "",
+        "Open As": "",
+        "Popup Button Label": "",
+        "Popup Link": "",
+        "Open Automatically": ""
       },
       {
         "ID": "court-now",
@@ -247,7 +263,11 @@
         "Step Type": "",
         "Desktop Grid Columns": "",
         "Tablet Grid Columns": "",
-        "Mobile Grid Columns": ""
+        "Mobile Grid Columns": "",
+        "Open As": "",
+        "Popup Button Label": "",
+        "Popup Link": "",
+        "Open Automatically": ""
       },
       {
         "ID": "court-interest",
@@ -296,7 +316,11 @@
         "Step Type": "",
         "Desktop Grid Columns": "",
         "Tablet Grid Columns": "",
-        "Mobile Grid Columns": ""
+        "Mobile Grid Columns": "",
+        "Open As": "",
+        "Popup Button Label": "",
+        "Popup Link": "",
+        "Open Automatically": ""
       },
       {
         "ID": "players",
@@ -345,7 +369,11 @@
         "Step Type": "",
         "Desktop Grid Columns": "",
         "Tablet Grid Columns": "",
-        "Mobile Grid Columns": ""
+        "Mobile Grid Columns": "",
+        "Open As": "",
+        "Popup Button Label": "",
+        "Popup Link": "",
+        "Open Automatically": ""
       },
       {
         "ID": "result-ft",
@@ -394,7 +422,11 @@
         "Step Type": "result",
         "Desktop Grid Columns": "",
         "Tablet Grid Columns": "",
-        "Mobile Grid Columns": ""
+        "Mobile Grid Columns": "",
+        "Open As": "",
+        "Popup Button Label": "",
+        "Popup Link": "",
+        "Open Automatically": ""
       },
       {
         "ID": "result-college",
@@ -443,7 +475,11 @@
         "Step Type": "result",
         "Desktop Grid Columns": "",
         "Tablet Grid Columns": "",
-        "Mobile Grid Columns": ""
+        "Mobile Grid Columns": "",
+        "Open As": "",
+        "Popup Button Label": "",
+        "Popup Link": "",
+        "Open Automatically": ""
       },
       {
         "ID": "result-pt",
@@ -492,7 +528,11 @@
         "Step Type": "result",
         "Desktop Grid Columns": "",
         "Tablet Grid Columns": "",
-        "Mobile Grid Columns": ""
+        "Mobile Grid Columns": "",
+        "Open As": "",
+        "Popup Button Label": "",
+        "Popup Link": "",
+        "Open Automatically": ""
       },
       {
         "ID": "result-school",
@@ -541,7 +581,11 @@
         "Step Type": "result",
         "Desktop Grid Columns": "",
         "Tablet Grid Columns": "",
-        "Mobile Grid Columns": ""
+        "Mobile Grid Columns": "",
+        "Open As": "",
+        "Popup Button Label": "",
+        "Popup Link": "",
+        "Open Automatically": ""
       },
       {
         "ID": "result-parent",
@@ -590,7 +634,11 @@
         "Step Type": "result",
         "Desktop Grid Columns": "",
         "Tablet Grid Columns": "",
-        "Mobile Grid Columns": ""
+        "Mobile Grid Columns": "",
+        "Open As": "",
+        "Popup Button Label": "",
+        "Popup Link": "",
+        "Open Automatically": ""
       },
       {
         "ID": "result-volunteer",
@@ -639,7 +687,11 @@
         "Step Type": "result",
         "Desktop Grid Columns": "",
         "Tablet Grid Columns": "",
-        "Mobile Grid Columns": ""
+        "Mobile Grid Columns": "",
+        "Open As": "",
+        "Popup Button Label": "",
+        "Popup Link": "",
+        "Open Automatically": ""
       }
     ],
     ":colWidths": []

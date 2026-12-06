@@ -27,6 +27,9 @@
  *                   (1-12). Rows are placed in this order; a section not listed is appended to
  *                   its parent.
  *
+ * Pop-up: `Open As` = popup on the form row shows it in a pop-up (popup.js), opened by a button,
+ * a `#<Popup Link>` link, or on load. Blank = in the page, as before.
+ *
  * Sub-forms: an `order` row with Component = form include places another form (or one of its
  * sections) here — see include.js. They are expanded before anything else.
  *
@@ -690,5 +693,12 @@ export default async function decorate(block) {
       a.textContent = 'Sign in';
       notice.append(a);
     });
+  }
+
+  /* ---- in the page, or as a pop-up (Open As on the form row) ---- */
+  if (tops[0] && /^pop-?up$/i.test(text(tops[0].row['Open As']))) {
+    const { default: setupPopup } = await import('./popup.js');
+    // the Form Builder preview shows it in place (preview.html: data-fc-popups="inline")
+    setupPopup(block, tops[0].row, { inline: document.body.dataset.fcPopups === 'inline' });
   }
 }
