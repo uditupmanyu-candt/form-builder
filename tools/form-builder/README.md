@@ -24,13 +24,12 @@ It works with classic Document Authoring sites (`admin.da.live`) and with AEM so
 | `folder-picker.js` | The folder browser used by New form, Save here and Open |
 | `preview.*` | The live preview frame (renders the real block) |
 | `form-library.*` | The page editor's "Forms" library panel |
-| `starters/*.json` | Built-in starter forms |
 | `tests/*.test.mjs` | Unit tests: `npm run test:form-builder` |
 
 ## Site settings: `/configs/form-builder.json`
 
 One sheet per site, in content. Authors edit it like any other sheet. When it is missing the
-builder behaves as before (no brands, the built-in starters, the default folder). Problems in the
+builder uses its defaults (no brands, only the Blank starter, the default folder). Problems in the
 sheet are shown to authors as a warning banner, never as an error: a typo can't lock anyone out.
 A complete example is in [`samples/form-builder.config.json`](samples/form-builder.config.json).
 
@@ -50,15 +49,14 @@ A complete example is in [`samples/form-builder.config.json`](samples/form-build
 
 | ID | Label | Description | Source | Brands | Order |
 |---|---|---|---|---|---|
-| `contact` | Contact | | `starter:contact` | | 1 |
+| `contact` | Contact | | `/udit/drafts/udit/presets/contact` | | 1 |
 | `coach-signup` | Coach sign-up | Approved sign-up form | `/forms/presets/coach-signup` | `usta` | 4 |
 
-- **Source**: `starter:<id>` for a built-in starter (`blank`, `contact`, `registration`,
-  `survey`, `wizard`, `member-only`, and the ustacoaching.com demos `usta-quiz`,
-  `usta-onboarding`, `usta-join`), or the path of **any form in content**.
+- **Source**: the path of **a form sheet in content** (e.g. `/udit/drafts/udit/presets/usta-quiz`),
+  or `starter:blank` for the empty form. Forms live in Document Authoring, never in the code.
 - **Brands**: blank = every brand; otherwise a comma-separated list of brand IDs.
 - **Order**: lowest first.
-- Without a `presets` tab, every built-in starter is offered.
+- Without a `presets` tab, only Blank is offered.
 - **Save as preset** in the builder copies the open form into `presets-folder` and adds or
   updates its row here (after the author confirms).
 
@@ -96,7 +94,7 @@ Double-click or **Open**; **Open by path** works everywhere.
 
 `samples/api/` holds sample API responses: `profile.json` (a coach profile, shaped like the API's
 own response), `certifications.json` and `topics.json` (option lists). The **Coach profile (sample
-API)** starter uses them: API base `/tools/form-builder/samples/api`, pre-fill `GET /profile.json`,
+API)** form (`/udit/drafts/udit/presets/api-profile`) uses them: API base `/tools/form-builder/samples/api`, pre-fill `GET /profile.json`,
 options from `/certifications.json` and `/topics.json`, and **Sample data sheet** = `profile.json`.
 A sample data sheet may be key / value rows or a JSON object shaped like the API response.
 Signed out, or as a test persona, the sample stands in for the API. Swap the API base for the real
@@ -120,10 +118,12 @@ pop-up. **Don't use** `join`, `quiz`, `onboarding` or `schoolProviderType` (or `
 the link name: the site's own pop-ups already answer those links (`scripts/wizard-links.js`). The
 builder flags them.
 
-## Demo page
+## Demo forms and pages (in Document Authoring)
 
-`/tools/form-builder/demo.html?form=<starter id>&as=<persona>` shows a built-in starter in a real
-site page, with no Document Authoring content needed.
+The demo forms are sheets in the site's content, `/udit/drafts/udit/presets/<id>` (USTA quiz,
+onboarding, join, Coach profile (sample API), wizard, member-only, contact, registration, survey),
+each shown by a page in `/udit/drafts/udit/form-demos/` (index at the folder). They are ordinary
+content: edit them in Document Authoring, preview them like any page.
 
 ## Brands
 
@@ -153,7 +153,7 @@ checks `usta-number` and `not-in-past`) and `usta-wizard`: the ustacoaching.com 
 (white card, "QUESTION 1 / 3", uppercase step titles, black-bordered answer cards that turn lime,
 group boxes, Back · square dots · Next as text buttons with the source arrow). Use it with the
 wizard's **Progress** = "Counter on top, dots at the bottom (ustacoaching.com)". The three USTA
-demo starters use it.
+demo forms use it.
 
 ## Visitor data
 

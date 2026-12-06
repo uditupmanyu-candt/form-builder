@@ -36,7 +36,7 @@
         "ID": "contact",
         "Label": "Contact",
         "Description": "",
-        "Source": "starter:contact",
+        "Source": "/forms/presets/contact",
         "Brands": "",
         "Order": "1"
       },
@@ -44,7 +44,7 @@
         "ID": "wizard",
         "Label": "Wizard",
         "Description": "",
-        "Source": "starter:wizard",
+        "Source": "/forms/presets/wizard",
         "Brands": "",
         "Order": "2"
       },
@@ -52,7 +52,7 @@
         "ID": "member-only",
         "Label": "Member-only",
         "Description": "",
-        "Source": "starter:member-only",
+        "Source": "/forms/presets/member-only",
         "Brands": "usta",
         "Order": "3"
       },
@@ -68,7 +68,7 @@
         "ID": "registration",
         "Label": "Event registration",
         "Description": "",
-        "Source": "starter:registration",
+        "Source": "/forms/presets/registration",
         "Brands": "net-generation",
         "Order": "5"
       }

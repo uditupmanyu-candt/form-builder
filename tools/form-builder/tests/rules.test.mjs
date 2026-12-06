@@ -132,10 +132,19 @@ test('wizard checks', () => {
 test('form picker summary', async () => {
   const { summariseForm } = await import('../form-picker.js').catch(() => ({}));
   if (!summariseForm) return; // needs a DOM-free import; covered in the browser otherwise
-  const { readFileSync } = await import('node:fs');
-  const wb = JSON.parse(readFileSync(new URL('../starters/api-profile.json', import.meta.url), 'utf8'));
+  const wb = {
+    'form-container': tab([
+      { ID: 'f', Title: 'Your coach profile', Brand: 'usta' },
+      {
+        ID: 'pro', Parent: 'f', Title: 'Pro Plus', Conditions: 'visitor.signedIn\nvisitor.package = PRO_PLUS',
+      },
+    ]),
+    'form-text': tab([{ ID: 'n', Label: 'Name', Name: 'name' }]),
+    order: tab([{ Container: 'f', Component: 'form text', ID: 'n' }, { Container: 'f', Component: 'form container', ID: 'pro' }]),
+  };
   const s = summariseForm(wb);
   assert.equal(s.title, 'Your coach profile');
+  assert.equal(s.fields, 1);
   assert.deepEqual(s.visitor, ['visitor.signedIn', 'visitor.package']);
   assert.equal(summariseForm({ data: [] }), null);
 });

@@ -3,15 +3,15 @@
  *
  * Each site keeps ONE sheet in its content: /configs/form-builder.json (a multi-sheet
  * workbook). Authors edit it like any sheet; no code change is needed to add a brand or a
- * preset. When the sheet is missing or broken the builder behaves exactly as before: no brand,
- * the four built-in starters, and the default folder.
+ * preset. When the sheet is missing or broken: no brand, only the Blank starter, and the
+ * default folder.
  *
  *   brands    ID | Label | Description | Default Folder
  *             ID = lowercase letters, digits and dashes. The brand's CSS / JS live in the CODE
  *             repo at blocks/form-container/brands/<id>/<id>.css|.js (never a URL from a sheet).
  *   presets   ID | Label | Description | Source | Brands | Order
- *             Source = `starter:<id>` (built in) or the path of any form in content
- *             (/forms/presets/coach-signup). Brands = blank (all) or `brand-a, brand-b`.
+ *             Source = the path of a form sheet in content (/forms/presets/coach-signup), or
+ *             `starter:blank` for the empty form. Brands = blank (all) or `brand-a, brand-b`.
  *   settings  key | value
  *             default-brand, default-folder, presets-folder, allow-blank (true|false),
  *             profile-endpoint (visitor data, e.g. https://services.example.com/v1/profile/lightweight)
@@ -23,19 +23,12 @@ import { rows, text } from './model.js';
 export const CONFIG_PATH = '/configs/form-builder';
 export const DEFAULT_FOLDER = '/drafts/udit/form';
 
-/** The starters shipped with the builder (tools/form-builder/starters/<id>.json). */
+/**
+ * The only starter in the code: Blank (an empty form, made in da.js). Every other preset is a
+ * form sheet in the site's content, listed in the settings sheet's presets tab.
+ */
 export const BUILT_IN_STARTERS = [
   { id: 'blank', label: 'Blank', description: 'An empty form. Add fields, sections and a button with + Add.' },
-  { id: 'contact', label: 'Contact', description: 'Name, email, topic, message; phone and call-back day when "Phone" is chosen.' },
-  { id: 'registration', label: 'Registration', description: 'Attendee details, in-person or virtual, travel, sessions, age check.' },
-  { id: 'survey', label: 'Survey', description: 'Rating with follow-up questions, plus newsletter preferences.' },
-  { id: 'wizard', label: 'Wizard', description: 'Three steps with Back / Next, a progress counter and a thank-you screen.' },
-  { id: 'member-only', label: 'Member-only', description: 'Sections that appear only for signed-in members, using visitor data.' },
-  // demos rebuilt from ustacoaching.com's own multi-step pop-ups
-  { id: 'usta-quiz', label: 'USTA coaching quiz', description: 'ustacoaching.com quiz: questions change with your answers; the result screen is picked by rules.' },
-  { id: 'usta-onboarding', label: 'USTA onboarding', description: 'ustacoaching.com onboarding: coaching questions, demographics, fast-track; closing screen by visitor (school partner).' },
-  { id: 'api-profile', label: 'Coach profile (sample API)', description: 'Pre-filled from sample API data, options loaded from the API, and a section only signed-in Pro Plus members see.' },
-  { id: 'usta-join', label: 'USTA join', description: 'ustacoaching.com Join: personal info, provider type (non-members only), business, referral, package by age with a Safe Play check.' },
 ];
 
 export const BRAND_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;

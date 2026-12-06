@@ -43,7 +43,7 @@ export async function contentBackend({ org, repo, token }) {
 /** Default folder for new forms (a site's config sheet can change it, see config.js). */
 export const FORMS_FOLDER = DEFAULT_FOLDER;
 
-/** The built-in starters (a site's config sheet decides which ones authors see). */
+/** The built-in starters: just Blank (the site's presets tab lists the form sheets). */
 export const STARTERS = BUILT_IN_STARTERS;
 
 /** Columns per tab, so an emptied tab keeps its headings when saved. */
@@ -83,11 +83,10 @@ export function isFormWorkbook(json) {
   return Object.keys(json || {}).some((k) => k.replace(/[\s_]+/g, '-').toLowerCase() === 'form-container');
 }
 
+/** The one starter in the code: Blank. Every other preset is a form sheet in content. */
 export async function loadStarter(id) {
   if (id === 'blank') return blankWorkbook();
-  const resp = await fetch(`/tools/form-builder/starters/${id}.json`);
-  if (!resp.ok) throw new Error(`Could not load the ${id} starter.`);
-  return resp.json();
+  throw new Error(`There is no built-in "${id}" starter: presets are form sheets in the site's content.`);
 }
 
 /**
