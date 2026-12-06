@@ -7,13 +7,11 @@
  * Test personas: `&as=<persona>` (preview hosts and Form Builder pages only; `as=off` clears it).
  */
 import { BUILT_IN_STARTERS } from './config.js';
+import { loadPersonas } from '../../scripts/visitor/visitor.js';
 
 const DEMOS = BUILT_IN_STARTERS.filter((s) => s.id !== 'blank');
-const PERSONAS = [
-  ['signed-out', 'Signed out'], ['no-membership', 'Signed in, no membership'], ['baseline', 'Baseline member'],
-  ['pro', 'Pro member'], ['pro-plus', 'Pro Plus member'], ['school-partner', 'School partner'],
-  ['under-18', 'Under 18'],
-];
+// every test persona: the built-in ones plus the site settings sheet's personas tab
+const PERSONAS = Object.entries(await loadPersonas()).map(([id, p]) => [id, p.label || id]);
 
 function el(tag, props = {}, ...kids) {
   const node = document.createElement(tag);
@@ -37,10 +35,10 @@ const link = (form, as) => {
 document.title = `${demo.label} · form demo`;
 const src = `/tools/form-builder/starters/${demo.id}.json`;
 const block = el('div', { class: 'form-container' }, el('div', {}, el('div', {}, el('a', { href: src }, src))));
-const personas = el('p', {}, 'Preview as: ', ...PERSONAS.flatMap(([id, label], i) => [
+const personas = el('nav', { class: 'demo-personas', 'aria-label': 'Preview as' }, el('p', {}, 'Preview as: ', ...PERSONAS.flatMap(([id, label], i) => [
   i ? ' · ' : '',
-  id === (persona || 'signed-out') ? el('strong', {}, label) : el('a', { href: link(demo.id, id) }, label),
-]));
+  id === (persona || 'signed-out') ? el('strong', { 'aria-current': 'true' }, label) : el('a', { href: link(demo.id, id) }, label),
+])));
 const others = el('p', {}, 'Other demos: ', ...DEMOS.filter((d) => d.id !== demo.id).flatMap((d, i) => [
   i ? ' · ' : '',
   el('a', { href: link(d.id, persona) }, d.label),

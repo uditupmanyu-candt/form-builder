@@ -77,7 +77,7 @@ export const TYPES = {
             col: 'Display', label: 'Show the sections inside', input: 'select', options: [['', 'All at once'], ['wizard', 'One at a time (wizard)']],
           },
           {
-            col: 'Progress', label: 'Progress', input: 'select', options: [['counter', 'Counter (Step 2 of 4)'], ['dots', 'Dots'], ['bar', 'Bar'], ['none', 'None']], when: isWizard,
+            col: 'Progress', label: 'Progress', input: 'select', options: [['counter', 'Counter (Step 2 of 4)'], ['dots', 'Dots'], ['bar', 'Bar'], ['counter-dots', 'Counter on top, dots at the bottom (ustacoaching.com)'], ['none', 'None']], when: isWizard,
           },
           {
             col: 'Step Label', label: 'Counter word', input: 'text', placeholder: 'Step', when: isWizard,

@@ -411,14 +411,22 @@ function renderPreviewBar() {
   app.querySelectorAll('.fb-device').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.device === state.device)));
 }
 
+let lastFit = '';
 function fitPreview() {
   if (!ui) return;
   const width = DEVICES[state.device];
   const box = ui.stage.getBoundingClientRect();
+  if (box.width < 50 || box.height < 50) return;
   const scale = Math.min(1, (box.width - 24) / width);
+  const height = Math.max(200, Math.floor((box.height - 24) / scale));
+  const left = Math.max(12, Math.floor((box.width - width * scale) / 2));
+  const fit = `${width}|${height}|${scale.toFixed(4)}|${left}`;
+  if (fit === lastFit) return; // nothing changed: don't touch the frame (no resize loop)
+  lastFit = fit;
   Object.assign(ui.frame.style, {
     width: `${width}px`,
-    height: `${Math.max(200, (box.height - 24) / scale)}px`,
+    height: `${height}px`,
+    left: `${left}px`,
     transform: `scale(${scale})`,
   });
 }
@@ -2042,9 +2050,13 @@ window.addEventListener('beforeunload', (e) => { if (isDirty()) e.preventDefault
   renderToolbar();
   renderOutline();
   renderSettings();
+  // the persona list loads on its own: nothing else (sign-in, settings) can hold it up
+  loadPersonas().then((personas) => {
+    state.personas = personas;
+    fillPersonas();
+  });
   await connectDA();
-  [state.config, state.personas] = await Promise.all([loadConfig(readSheet), loadPersonas()]);
-  fillPersonas();
+  state.config = await loadConfig(readSheet);
   renderToolbar();
   if (state.config.warnings.length) {
     showBanner(`Site settings (${CONFIG_PATH}.json): ${state.config.warnings.join(' ')}`, [], 'warn');

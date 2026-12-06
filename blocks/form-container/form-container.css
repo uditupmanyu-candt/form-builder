@@ -267,8 +267,9 @@ main .form-container.block {
 
 /* wizard (wizard.js): one step at a time; `hidden` stays reserved for "Show when" rules */
 .form-container .fc-step-inactive,
-.form-container .fc-wizard-wait {
-  display: none;
+.form-container .fc-wizard-wait,
+.form-container .fc-wizard-nav > .fc-wizard-wait {
+  display: none; /* the nav form also beats a button's own display (form-button.css) */
 }
 
 .form-container .fc-wizard-progress {

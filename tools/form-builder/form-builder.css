@@ -440,13 +440,18 @@ textarea {
 .fb-stage {
   position: relative;
   flex: 1;
+  min-height: 0; /* never grow to the frame's unscaled size (that fed a resize loop) */
   overflow: hidden;
   padding: 12px;
 }
 
+/* out of the layout: its scaled size can't change the stage's size (no resize feedback) */
 .fb-frame {
+  position: absolute;
+  top: 12px;
+  left: 12px;
   display: block;
-  margin: 0 auto;
+  margin: 0;
   background: #000;
   border: 1px solid #c8c8c8;
   border-radius: 4px;

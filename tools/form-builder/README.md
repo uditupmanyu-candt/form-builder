@@ -130,8 +130,12 @@ form row's `Brand` cell). A blank brand gives the site's own look, as before.
    brand's `validators`. It runs after the field's own checks.
 5. Add the brand to the site settings sheet so authors can pick it.
 
-Sample brands: `usta` (the site's own look) and `net-generation` (light card, blue accents,
-checks `usta-number` and `not-in-past`).
+Sample brands: `usta` (the site's own look), `net-generation` (light card, blue accents,
+checks `usta-number` and `not-in-past`) and `usta-wizard`: the ustacoaching.com multi-step pop-up
+(white card, "QUESTION 1 / 3", uppercase step titles, black-bordered answer cards that turn lime,
+group boxes, Back · square dots · Next as text buttons with the source arrow). Use it with the
+wizard's **Progress** = "Counter on top, dots at the bottom (ustacoaching.com)". The three USTA
+demo starters use it.
 
 ## Visitor data
 

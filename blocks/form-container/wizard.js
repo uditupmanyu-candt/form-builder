@@ -2,7 +2,9 @@
  * form-container wizard — a section (or a whole form) with `Display` = `wizard` shows its child
  * sections one at a time as steps, in `order` sequence.
  *
- * Wizard row columns: Progress (counter | dots | bar | none), Step Label (counter word,
+ * Wizard row columns: Progress (counter | dots | bar | counter-dots | none; counter-dots = the
+ * ustacoaching.com layout: "QUESTION 1 / 3" on top, dots between Back and Next),
+ * Step Label (counter word,
  * default "Step"), Back Label, Next Label, Step Error Message (shown on Next when a field in the
  * step needs attention), Hide Next Until Answered (true: Next appears once the step has an
  * answer), Remember Progress (true: the step and answers survive a reload, browser session only).
@@ -80,10 +82,15 @@ export default function createWizard({
   };
   const back = button(labels.back, 'fc-wizard-back');
   const next = button(labels.next, 'fc-wizard-next');
+  // counter-dots: the dots sit in the navigation, between Back and Next (as on ustacoaching.com)
+  const navDots = document.createElement('ol');
+  navDots.className = 'fc-wizard-dots fc-wizard-nav-dots';
+  navDots.setAttribute('aria-hidden', 'true');
+  navDots.hidden = progressMode !== 'counter-dots';
   // buttons placed in the wizard itself (not in a step) are its last-step actions
   const finals = [...grid.children].filter((c) => !c.classList.contains('fc-section')
     && components.some((comp) => comp.el === c && comp.kind === 'form-button'));
-  nav.append(back, next, ...finals);
+  nav.append(back, navDots, next, ...finals);
   grid.before(progress);
   grid.after(stepError, nav, live);
 
@@ -108,13 +115,28 @@ export default function createWizard({
     } catch { /* storage blocked: progress is simply not kept */ }
   }
 
+  const dotsFor = (into, list, index) => {
+    into.textContent = '';
+    list.forEach((s, i) => {
+      const dot = document.createElement('li');
+      if (i < index) dot.className = 'is-done';
+      if (i === index) dot.className = 'is-current';
+      into.append(dot);
+    });
+  };
+
   function drawProgress(list, index) {
     progress.textContent = '';
     if (progressMode === 'none' || finished) return;
     const counter = document.createElement('p');
     counter.className = 'fc-wizard-counter';
     counter.textContent = `${labels.step} ${index + 1} of ${list.length}`;
-    if (progressMode === 'dots') {
+    if (progressMode === 'counter-dots') {
+      counter.textContent = `${labels.step} ${index + 1} / ${list.length}`;
+      counter.setAttribute('aria-label', `${labels.step} ${index + 1} of ${list.length}`);
+      progress.append(counter);
+      dotsFor(navDots, list, index);
+    } else if (progressMode === 'dots') {
       const dots = document.createElement('ol');
       dots.className = 'fc-wizard-dots';
       dots.setAttribute('aria-hidden', 'true');
