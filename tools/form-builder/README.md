@@ -131,7 +131,22 @@ How a form uses it (`blocks/form-container/sample-api.js`):
 
 `users` (an earlier, flatter sample sheet) is only used by the *Coach profile (sample API)* demo.
 
-## Buttons with their own action
+## Account forms (`/udit/drafts/udit/form`)
+
+Every form of the ustacoaching.com account area, rebuilt with Form Builder: sheets in
+`/udit/drafts/udit/form/sheets/<id>`, one page per form in `/udit/drafts/udit/form/<id>`, index at
+the folder. New: Add / Edit PE class registration, Edit team registration, School partner
+registration, Schools journey → Choose your provider type (pop-up), Upgrade (packages → promo code →
+order summary; no payment). Copied as they were: Settings, Edit Profile, Add team registration,
+Join, Onboarding, Quiz. All load and save through the sample API (`?as=<user>`).
+
+The new sheets are generated from the earlier migration's single-sheet forms by
+`tools/forms/account-forms/build-forms.py` (fieldsets → sections, `Visible Expression` →
+visitor rules, search boxes → lists from the sample API, "Save School and Continue" → a button with
+its own action), then `build-pages.py` (pages, presets and apis rows). After that they are ordinary
+sheets: edit them in Form Builder. Not in this copy: address verification, type-ahead search (a
+list instead), the terms pop-up (the terms are shown in the section), payment.
+
 
 A form can have several buttons, each doing something different. Select a button → **Action**:
 

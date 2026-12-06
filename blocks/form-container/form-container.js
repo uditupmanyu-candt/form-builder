@@ -563,6 +563,7 @@ export default async function decorate(block) {
       comp.el.classList.remove('is-fresh');
       dirty = true;
       setButtons();
+      if (e.type === 'change') comp.applyTransform?.(); // rules see the final text (e.g. upper case)
       comp.validate();
       if (e.type === 'change') {
         updateVisibility();
