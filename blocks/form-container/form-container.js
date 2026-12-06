@@ -549,9 +549,17 @@ export default async function decorate(block) {
     });
     setButtons();
 
+    // a submit makes the browser treat every field as tried; with buttons of their own, fields
+    // outside what the button sends stay quiet (.is-fresh) unless the visitor edited them
+    const edited = new WeakSet();
+    const quietOutside = (scope) => components.forEach((c) => {
+      c.el.classList.toggle('is-fresh', !scope.includes(c) && !edited.has(c));
+    });
+
     const onEdit = (e) => {
       const comp = byControl.get(e.target);
       if (!comp) return;
+      edited.add(comp);
       comp.el.classList.remove('is-fresh');
       dirty = true;
       setButtons();
@@ -609,7 +617,8 @@ export default async function decorate(block) {
     const runAction = async (b) => {
       const act = b.action;
       const scope = scopeOf(b);
-      scope.forEach((c) => { c.el.classList.remove('is-fresh'); c.applyTransform?.(); });
+      quietOutside(scope);
+      scope.forEach((c) => c.applyTransform?.());
       const invalid = scope.filter((c) => !c.validate());
       scope.forEach((c) => c.controls.forEach(syncAria));
       if (invalid.length) {
@@ -656,13 +665,36 @@ export default async function decorate(block) {
         }
         b.setStatus(`${b.successTitle || 'Sent'}${sample ? ' (sample API: kept in this browser)' : ''}`);
         // cleared fields start over: no messages until they are edited or sent again
-        if (act.clear) scope.forEach((c) => { c.setValue(null); c.el.classList.add('is-fresh'); });
+        if (act.clear) {
+          scope.forEach((c) => { c.setValue(null); edited.delete(c); c.el.classList.add('is-fresh'); });
+        }
       } catch (err) {
         b.setStatus(err.message || text(row['Default Error Message']) || 'Something went wrong. Please try again.', true);
       } finally {
         b.button.disabled = false;
       }
     };
+
+    // Enter in a field: the browser would use the form's first button, wherever it is. With
+    // buttons of their own, use the button of the field's section (or a parent section's),
+    // else the form's own save button
+    if (buttons.some((b) => b.action)) {
+      const usable = (b) => !b.el.hidden && !b.button.disabled && b.button.type === 'submit';
+      const NO_ENTER = ['button', 'submit', 'reset', 'image', 'file'];
+      form.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing) return;
+        if (e.target.tagName !== 'INPUT' || NO_ENTER.includes(e.target.type)) return;
+        const comp = byControl.get(e.target);
+        if (!comp) return;
+        const up = (node) => (node === top ? null : containers.get(node.parent));
+        const chain = []; // the field's section, then its parents up to the form
+        for (let node = comp.section; node; node = up(node)) chain.push(node);
+        const pick = chain.map((n) => buttons.find((b) => b.section === n && usable(b)))
+          .find(Boolean) || buttons.find((b) => !b.action && usable(b));
+        e.preventDefault();
+        if (pick) form.requestSubmit(pick.button);
+      });
+    }
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -672,6 +704,7 @@ export default async function decorate(block) {
         return;
       }
       const own = components.filter((c) => !claimed.has(c)); // the form's own fields
+      if (claimed.size) quietOutside(own);
       own.forEach((c) => c.applyTransform?.());
       const invalid = own.filter((c) => !c.validate());
       // a button's own fields are checked by that button

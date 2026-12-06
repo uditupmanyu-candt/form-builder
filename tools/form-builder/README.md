@@ -145,7 +145,12 @@ A form can have several buttons, each doing something different. Select a button
 
 Each button checks only the fields it sends, so a visitor can send feedback without filling in
 the rest. Fields a button sends on its own are left out of the form's main save. A button with an
-action is always enabled; visitor values are never sent. The builder flags a missing endpoint, an
+action is always enabled; visitor values are never sent. **Enter** in a field uses the button of
+that field's section (or a parent section's), else the form's own save button, not just the first
+button on the form. Only a button with an action sends to its own endpoint: it uses the form's API
+Base, sign-in, Error Map and brand hooks, but not the form's Send back, Submit Data Path / Name,
+Additional Payload Mapping, Redirect, Next Form Page, Refresh or Clear Form settings, which belong
+to the form's own save. The builder flags a missing endpoint, an
 API ID that isn't in the apis tab, and picked fields the form doesn't have. Demo:
 `/udit/drafts/udit/presets/usta-feedback-and-submit` (page `form-demos/usta-feedback-and-submit`).
 
