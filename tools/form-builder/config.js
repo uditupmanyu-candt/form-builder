@@ -12,6 +12,9 @@
  *   presets   ID | Label | Description | Source | Brands | Order
  *             Source = the path of a form sheet in content (/forms/presets/coach-signup), or
  *             `starter:blank` for the empty form. Brands = blank (all) or `brand-a, brand-b`.
+ *   apis      ID | Label | Method | Endpoint | API Base | Description
+ *             The APIs a button can trigger (button settings → Action → Triggers). API Base blank =
+ *             the form's own API base (e.g. the sample API while the real one isn't connected).
  *   settings  key | value
  *             default-brand, default-folder, presets-folder, allow-blank (true|false),
  *             profile-endpoint (visitor data, e.g. https://services.example.com/v1/profile/lightweight),
@@ -51,6 +54,7 @@ const builtInPresets = () => BUILT_IN_STARTERS.map((s, i) => ({
 export function defaultConfig() {
   return {
     brands: [],
+    apis: [],
     presets: builtInPresets(),
     settings: {
       defaultBrand: '', defaultFolder: DEFAULT_FOLDER, presetsFolder: '', allowBlank: true, profileEndpoint: '',
@@ -82,6 +86,22 @@ export function parseConfig(json) {
     if (folder && !isFolder(folder)) warn(`Brand "${id}": "${r['Default Folder']}" is not a folder path.`);
     config.brands.push({
       id, label: text(r.Label) || id, description: text(r.Description), defaultFolder: isFolder(folder) ? folder : '',
+    });
+  });
+
+  /* apis (what a button can trigger) */
+  const apiIds = new Set();
+  rows(json, 'apis').forEach((r, i) => {
+    const id = text(r.ID);
+    if (!id) return;
+    const method = text(r.Method).toUpperCase() || 'POST';
+    const endpoint = text(r.Endpoint);
+    if (apiIds.has(id)) { warn(`API "${id}" is listed twice: the first row is used.`); return; }
+    if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) { warn(`API "${id}": "${r.Method}" is not a method (POST, PUT, PATCH, DELETE).`); return; }
+    if (!endpoint.startsWith('/')) { warn(`API row ${i + 1} ("${id}"): Endpoint must start with / (e.g. /v1/profile/me).`); return; }
+    apiIds.add(id);
+    config.apis.push({
+      id, label: text(r.Label) || `${method} ${endpoint}`, method, endpoint, base: text(r['API Base']), description: text(r.Description),
     });
   });
 

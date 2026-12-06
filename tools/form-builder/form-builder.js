@@ -259,8 +259,9 @@ function runChecks() {
     }
   });
   const optionsFor = (name) => sourceOptions.get(sources.get(name)) || null;
+  const apis = state.config.fromSheet ? state.config.apis : null;
   state.problems = [
-    ...checkRules(state.tree, { optionsFor }), ...brandProblems(), ...includeProblems(),
+    ...checkRules(state.tree, { optionsFor, apis }), ...brandProblems(), ...includeProblems(),
   ];
 }
 const problemsOf = (key) => state.problems.filter((p) => p.key === key);
@@ -1432,6 +1433,50 @@ function control(row, f, node) {
           changed({ settings: true });
         },
       }, opts.map(([v, l]) => h('option', { value: v, selected: v === value.toLowerCase() }, l))));
+    }
+    case 'api-picker': {
+      // the APIs a button can trigger: the settings sheet's apis tab
+      const apis = state.config.apis || [];
+      const opts = [['', 'The form\'s own save (Saving settings)'], ...apis.map((a) => [a.id, `${a.label} (${a.method} ${a.endpoint})`]), ['custom', 'Another endpoint…']];
+      if (value && !opts.some(([v]) => v === value)) opts.push([value, `${value} (not in the settings sheet)`]);
+      const apiHint = apis.length ? null : h('p', { class: 'fb-hint' }, 'Add APIs to the apis tab of the site settings sheet (/configs/form-builder) to pick them here.');
+      return h('div', {}, wrap(h('select', {
+        id,
+        'aria-describedby': described,
+        dataset: { col: f.col },
+        onchange: (e) => {
+          state.typing = false;
+          snapshot();
+          const pick = e.target.value;
+          const api = apis.find((a) => a.id === pick);
+          row['Action API'] = pick;
+          if (api) Object.assign(row, { 'Action Method': api.method, 'Action Endpoint': api.endpoint, 'Action API Base': api.base });
+          if (!pick) Object.assign(row, { 'Action Method': '', 'Action Endpoint': '', 'Action API Base': '' });
+          if (pick === 'custom' && !text(row['Action Method'])) row['Action Method'] = 'POST';
+          changed({ settings: true });
+        },
+      }, opts.map(([v, l]) => h('option', { value: v, selected: v === value }, l)))), apiHint);
+    }
+    case 'field-picker': {
+      // the form's fields (by data name) this button sends
+      const chosen = new Set(value.split(/[\s,]+/).filter(Boolean));
+      const fields = descendants(formNodeOf(node)).filter((n) => n.type === 'field' && dataName(n));
+      const names = [...new Set(fields.map(dataName))];
+      const box = h('fieldset', { class: 'fb-field fb-field-picker' }, h('legend', {}, f.label));
+      if (!names.length) box.append(h('p', { class: 'fb-hint' }, 'This form has no fields yet.'));
+      names.forEach((n) => {
+        const field = fields.find((x) => dataName(x) === n);
+        box.append(h('label', { class: 'fb-check' }, h('input', {
+          type: 'checkbox',
+          checked: chosen.has(n),
+          onchange: (e) => {
+            if (e.target.checked) chosen.add(n); else chosen.delete(n);
+            commitCell(row, f.col, names.filter((x) => chosen.has(x)).join(', '));
+          },
+        }), `${labelOf(field)} `, h('code', {}, n)));
+      });
+      [...chosen].filter((n) => !names.includes(n)).forEach((n) => box.append(h('p', { class: 'fb-problem fb-problem-warn' }, `"${n}" is not a field in this form.`)));
+      return box;
     }
     case 'validator': {
       const opts = [['', 'None'], ...state.brand.validators.map((v) => [v, v])];

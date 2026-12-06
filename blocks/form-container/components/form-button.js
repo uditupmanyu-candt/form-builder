@@ -5,6 +5,10 @@
  *           after a successful save, e.g. "Updates Saved"), Sticky (stays in view at the
  *           bottom of the screen), Analytics Link
  * Display   Conditions, Logical Operator
+ * Action    (optional: blank = the form's own save) Action API (the settings sheet's API id,
+ *           for the builder), Action Method, Action Endpoint, Action API Base (blank = the form's),
+ *           Action Sends (all | section | fields), Action Fields (data names, comma-separated),
+ *           Clear After Action. Only the fields it sends are checked and sent.
  */
 import {
   isTrue, loadComponentCSS, makeCondition, text,
@@ -23,6 +27,20 @@ export default async function create(row) {
   if (text(row.Name)) button.name = text(row.Name);
   if (text(row['Analytics Link'])) button.dataset.analyticsLink = text(row['Analytics Link']);
 
+  // its own action: an endpoint of its own and / or only part of the form's data
+  const endpoint = text(row['Action Endpoint']);
+  const sends = (text(row['Action Sends']) || 'all').toLowerCase();
+  const action = endpoint || sends !== 'all' ? {
+    endpoint,
+    method: text(row['Action Method']).toUpperCase() || 'POST',
+    base: text(row['Action API Base']),
+    sends: ['section', 'fields'].includes(sends) ? sends : 'all',
+    fields: text(row['Action Fields']).split(/[\s,]+/).filter(Boolean),
+    clear: isTrue(row['Clear After Action']),
+  } : null;
+  // the browser would check every required field of the form: this button checks its own
+  if (action && action.sends !== 'all') button.formNoValidate = true;
+
   const status = document.createElement('p');
   status.className = 'fc-status';
   status.setAttribute('role', 'status');
@@ -37,6 +55,7 @@ export default async function create(row) {
     controls: [],
     button,
     successTitle: text(row['Submit Title']),
+    action,
     visibleWhen: makeCondition(row.Conditions, row['Logical Operator']),
     setStatus(message, isError = false) {
       status.textContent = message || '';

@@ -543,12 +543,16 @@ export default async function decorate(block) {
     /* submit availability: disabled until something changes, unless Submit Pristine Form */
     const pristineOk = isTrue(row['Submit Pristine Form']);
     let dirty = false;
-    const setButtons = () => buttons.forEach((b) => { b.button.disabled = !pristineOk && !dirty; });
+    // a button with its own action doesn't wait for edits: it checks what it sends
+    const setButtons = () => buttons.forEach((b) => {
+      b.button.disabled = !b.action && !pristineOk && !dirty;
+    });
     setButtons();
 
     const onEdit = (e) => {
       const comp = byControl.get(e.target);
       if (!comp) return;
+      comp.el.classList.remove('is-fresh');
       dirty = true;
       setButtons();
       comp.validate();
@@ -589,12 +593,90 @@ export default async function decorate(block) {
       });
     });
 
+    /* per-button actions (form-button.js `action`): an API of its own, part of the form's data */
+    const scopeOf = (b) => {
+      const { action } = b;
+      if (!action || action.sends === 'all') return components;
+      if (action.sends === 'fields') return components.filter((c) => action.fields.includes(c.name));
+      const host = b.section?.el; // the section the button sits in
+      return components.filter((c) => host && host.contains(c.el));
+    };
+    // fields a button sends on its own belong to it: the form's own save leaves them out
+    const claimed = new Set(buttons.filter((b) => b.action && b.action.sends !== 'all').flatMap(scopeOf));
+    if (claimed.size) {
+      buttons.filter((b) => !b.action || b.action.sends === 'all').forEach((b) => { b.button.formNoValidate = true; });
+    }
+    const runAction = async (b) => {
+      const act = b.action;
+      const scope = scopeOf(b);
+      scope.forEach((c) => { c.el.classList.remove('is-fresh'); c.applyTransform?.(); });
+      const invalid = scope.filter((c) => !c.validate());
+      scope.forEach((c) => c.controls.forEach(syncAria));
+      if (invalid.length) {
+        invalid[0].controls[0]?.focus();
+        b.setStatus('');
+        return;
+      }
+      const base = act.base || inherited(top, 'API Base');
+      const target = act.endpoint || text(row['Data Submission Endpoint']);
+      const method = act.endpoint ? act.method : (text(row['Submit HTTP method']).toUpperCase() || 'POST');
+      if (!target) {
+        b.setStatus('This button has no API to send to yet.', true);
+        return;
+      }
+      const sample = isSampleApi(base);
+      if (persona && !sample) {
+        b.setStatus(`Preview only: not sent (previewing as ${persona.label}).`);
+        return;
+      }
+      if (!(sample ? sampleUser && sampleUser !== 'signed-out' : signedIn)) {
+        b.setStatus(inherited(top, 'Sign-in Message') || 'Sign in to send this.');
+        return;
+      }
+      let payload = {};
+      scope.filter((c) => c.name && !isVisitorName(c.name) && !c.readonly && !c.el.hidden)
+        .forEach((c) => setPath(payload, c.name, c.getValue()));
+      const changed = callHook(brand, 'beforeSubmit', clone(payload), hookCtx);
+      if (changed && typeof changed === 'object') payload = changed;
+      delete payload.visitor; // never sent
+      b.button.disabled = true;
+      try {
+        const r = sample
+          ? sampleSave(base, target, sampleUser, payload)
+          : await request(`${base}${target}`, {
+            method,
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken(top)}` },
+            body: JSON.stringify(payload),
+          });
+        callHook(brand, 'afterSubmit', { ok: r.ok, status: r.status, json: r.json }, hookCtx);
+        if (r.status === 401) throw new Error(inherited(top, 'Sign-in Message') || 'Sign in to send this.');
+        if (!r.ok) {
+          const mapped = parseEqualsMap(row['Error Map']).find(({ key }) => key === String(r.json?.errorCode));
+          throw new Error(mapped?.value || '');
+        }
+        b.setStatus(`${b.successTitle || 'Sent'}${sample ? ' (sample API: kept in this browser)' : ''}`);
+        // cleared fields start over: no messages until they are edited or sent again
+        if (act.clear) scope.forEach((c) => { c.setValue(null); c.el.classList.add('is-fresh'); });
+      } catch (err) {
+        b.setStatus(err.message || text(row['Default Error Message']) || 'Something went wrong. Please try again.', true);
+      } finally {
+        b.button.disabled = false;
+      }
+    };
+
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const button = buttons.find((b) => b.button === e.submitter) || buttons[0];
-      components.forEach((c) => c.applyTransform?.());
-      const invalid = components.filter((c) => !c.validate());
-      form.querySelectorAll('input, select, textarea').forEach(syncAria);
+      if (button?.action) { // this button has its own action
+        await runAction(button);
+        return;
+      }
+      const own = components.filter((c) => !claimed.has(c)); // the form's own fields
+      own.forEach((c) => c.applyTransform?.());
+      const invalid = own.filter((c) => !c.validate());
+      // a button's own fields are checked by that button
+      if (claimed.size) own.forEach((c) => c.controls.forEach(syncAria));
+      else form.querySelectorAll('input, select, textarea').forEach(syncAria);
       if (invalid.length) {
         invalid[0].controls[0].focus();
         button?.setStatus('');
@@ -635,7 +717,7 @@ export default async function decorate(block) {
       if (!submitEndpoint) return;
 
       // visitor values are never sent, whatever the sheet says
-      const sendable = components.filter((c) => c.name && !isVisitorName(c.name)
+      const sendable = own.filter((c) => c.name && !isVisitorName(c.name)
         && !c.readonly && !c.el.hidden);
       const merged = clone(data);
       sendable.forEach((c) => setPath(merged, c.name, c.getValue()));

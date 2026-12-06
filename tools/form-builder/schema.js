@@ -13,6 +13,7 @@
 import { conditionNames } from '../../blocks/form-container/conditions.js';
 
 const isNumber = (r) => /^number$/i.test(r.Constraint);
+const hasAction = (r) => String(r['Action API'] ?? '').trim() !== '';
 const isPopup = (r) => /^pop-?up$/i.test(String(r['Open As'] ?? '').trim());
 const isWizard = (r) => /^wizard$/i.test(String(r.Display ?? '').trim());
 /** `when(row, info)`: info.parent = the row of the section around this one (if any). */
@@ -490,7 +491,7 @@ export const TYPES = {
     labelCol: 'Title',
     nameCol: 'Name',
     typeLabel: (r) => (/^reset$/i.test(r.Type) ? 'Reset button' : 'Submit button'),
-    columns: ['ID', 'Title', 'Name', 'Type', 'Submit Title', 'Sticky', 'Analytics Link', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
+    columns: ['ID', 'Title', 'Name', 'Type', 'Submit Title', 'Sticky', 'Action API', 'Action Method', 'Action Endpoint', 'Action API Base', 'Action Sends', 'Action Fields', 'Clear After Action', 'Analytics Link', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
     groups: [
       {
         title: 'Basics',
@@ -503,6 +504,33 @@ export const TYPES = {
             col: 'Submit Title', label: 'Message after saving', input: 'text', placeholder: 'Saved', when: (r) => !/^reset$/i.test(r.Type),
           },
           { col: 'Sticky', label: 'Keep in view while scrolling', input: 'toggle' },
+        ],
+      },
+      {
+        title: 'Action',
+        hint: 'What this button does. Leave "Triggers" on the form\'s own save to use the form\'s Saving settings; pick an API to give this button its own.',
+        fields: [
+          {
+            col: 'Action API', label: 'Triggers', input: 'api-picker', when: (r) => !/^reset$/i.test(r.Type),
+          },
+          {
+            col: 'Action Method', label: 'Method', input: 'select', options: [['POST', 'POST'], ['PUT', 'PUT'], ['PATCH', 'PATCH'], ['DELETE', 'DELETE']], when: hasAction,
+          },
+          {
+            col: 'Action Endpoint', label: 'Endpoint', input: 'text', placeholder: '/v1/feedback', when: hasAction,
+          },
+          {
+            col: 'Action API Base', label: 'API base URL (blank = the form\'s)', input: 'text', when: hasAction,
+          },
+          {
+            col: 'Action Sends', label: 'Sends', input: 'select', options: [['', 'The whole form'], ['section', 'Only the fields in its section'], ['fields', 'Only the fields I pick']], when: (r) => !/^reset$/i.test(r.Type), hint: 'Only the fields it sends are checked. Fields a button sends on its own are left out of the form\'s main save.',
+          },
+          {
+            col: 'Action Fields', label: 'Fields it sends', input: 'field-picker', when: (r) => /^fields$/i.test(String(r['Action Sends'] ?? '').trim()),
+          },
+          {
+            col: 'Clear After Action', label: 'Clear what it sent afterwards', input: 'toggle', when: (r) => String(r['Action Sends'] ?? '').trim() !== '',
+          },
         ],
       },
       { title: 'Show when', fields: SHOW_WHEN },

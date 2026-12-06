@@ -350,7 +350,7 @@ const hasApi = (form) => /^api$/i.test(text(form?.row?.['Get data from']));
  * Problems a rule can't recover from, per node: [{ key, level: 'error'|'warn', message }].
  * `optionsFor(name)` may return options loaded from datasources (else they're not checked).
  */
-export function checkRules(tree, { optionsFor = () => null } = {}) {
+export function checkRules(tree, { optionsFor = () => null, apis = null } = {}) {
   const problems = [];
   tree.forms.forEach((form) => {
     const all = descendants(form);
@@ -367,6 +367,28 @@ export function checkRules(tree, { optionsFor = () => null } = {}) {
         list.forEach((n) => problems.push({
           key: n.key, level: 'warn', message: `${list.length} fields are saved as "${name}": rules and saving can't tell them apart.`,
         }));
+      }
+    });
+    // buttons with their own action (Action API / Sends)
+    all.filter((n) => n.kind === 'form-button' && n.row).forEach((n) => {
+      const r = n.row;
+      const api = text(r['Action API']);
+      const sends = text(r['Action Sends']).toLowerCase();
+      if (api && !text(r['Action Endpoint'])) {
+        problems.push({ key: n.key, level: 'error', message: 'This button triggers its own API but has no endpoint.' });
+      } else if (text(r['Action Endpoint']) && !/^(\/|https:\/\/)/.test(text(r['Action Endpoint']))) {
+        problems.push({ key: n.key, level: 'error', message: `Endpoint "${text(r['Action Endpoint'])}" must start with / (or https://).` });
+      }
+      if (api && api !== 'custom' && Array.isArray(apis) && !apis.some((a) => a.id === api)) {
+        problems.push({ key: n.key, level: 'warn', message: `"${api}" is not in the apis tab of the site settings sheet: the button uses its own method and endpoint.` });
+      }
+      if (sends && !['section', 'fields'].includes(sends)) {
+        problems.push({ key: n.key, level: 'error', message: `Sends "${sends}" is not known: use section or fields (blank = the whole form).` });
+      }
+      if (sends === 'fields') {
+        const picked = text(r['Action Fields']).split(/[\s,]+/).filter(Boolean);
+        if (!picked.length) problems.push({ key: n.key, level: 'error', message: 'This button sends "only the fields I pick", but no fields are picked.' });
+        picked.filter((f) => !names.has(f)).forEach((f) => problems.push({ key: n.key, level: hasIncludes ? 'warn' : 'error', message: `This button sends "${f}", but no field in this form is saved as "${f}".` }));
       }
     });
     all.filter((n) => n.row).forEach((n) => {

@@ -158,3 +158,28 @@ test('pop-up checks: no way to open it, and the site\'s own link names', () => {
   assert.equal(p({ 'Popup Link': 'usta-quiz' }), '');
   assert.equal(p({ 'Popup Button Label': '-', 'Open Automatically': 'true' }), '');
 });
+
+test('button actions: endpoint, sends and picked fields are checked', () => {
+  const wb = workbook({ texts: [{ ID: 'm', Label: 'Message', Name: 'message' }] });
+  wb['form-button'] = tab([
+    { ID: 'ok', Title: 'Send', 'Action API': 'feedback', 'Action Endpoint': '/v1/feedback', 'Action Sends': 'fields', 'Action Fields': 'message' },
+    { ID: 'noend', Title: 'X', 'Action API': 'custom' },
+    { ID: 'ghost', Title: 'Y', 'Action Sends': 'fields', 'Action Fields': 'message, nope' },
+    { ID: 'empty', Title: 'Z', 'Action Sends': 'fields' },
+    { ID: 'odd', Title: 'W', 'Action Sends': 'everything' },
+    { ID: 'unknown', Title: 'V', 'Action API': 'gone', 'Action Endpoint': '/v1/x' },
+  ]);
+  wb.order.data.push(...wb['form-button'].data.map((b) => ({ Container: 'f', Component: 'form button', ID: b.ID })));
+  const apis = [{ id: 'feedback' }];
+  const tree = buildTree(wb);
+  const of = (id) => checkRules(tree, { apis }).filter((p) => p.key === `form-button:${id}`).map((p) => p.message).join(' | ');
+  assert.equal(of('ok'), '');
+  assert.match(of('noend'), /no endpoint/);
+  assert.match(of('ghost'), /"nope"/);
+  assert.doesNotMatch(of('ghost'), /"message"/);
+  assert.match(of('empty'), /no fields are picked/);
+  assert.match(of('odd'), /not known/);
+  assert.match(of('unknown'), /not in the apis tab/);
+  // without a settings sheet, any API id is accepted
+  assert.equal(checkRules(tree).filter((p) => p.key === 'form-button:unknown').length, 0);
+});

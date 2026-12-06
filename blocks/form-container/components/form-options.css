@@ -46,7 +46,7 @@
   opacity: 0.75;
 }
 
-.form-container .fc-options:has(:user-invalid) .fc-option {
+.form-container .fc-options:not(.is-fresh):has(:user-invalid) .fc-option {
   border-color: var(--fc-error);
 }
 

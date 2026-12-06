@@ -98,3 +98,20 @@ test('upsertPresetRow adds a presets tab (keeping built-ins) and updates rows in
   assert.equal(again.presets.data.filter((r) => r.ID === 'signup').length, 1);
   assert.deepEqual(parseConfig(again).presets.find((p) => p.id === 'signup').brands, []);
 });
+
+test('apis tab: what a button can trigger', () => {
+  const config = parseConfig(sheet({
+    apis: [
+      { ID: 'feedback', Label: 'Send feedback', Method: 'post', Endpoint: '/v1/feedback' },
+      { ID: 'account', Method: 'PUT', Endpoint: '/v1/profile/me/account', 'API Base': 'https://services.example.com' },
+      { ID: 'bad', Method: 'FETCH', Endpoint: '/x' },
+      { ID: 'rel', Endpoint: 'v1/x' },
+      { ID: 'feedback', Endpoint: '/dup' },
+    ],
+  }));
+  assert.deepEqual(config.apis.map((a) => `${a.id} ${a.method} ${a.endpoint}`), ['feedback POST /v1/feedback', 'account PUT /v1/profile/me/account']);
+  assert.equal(config.apis[1].label, 'PUT /v1/profile/me/account');
+  assert.equal(config.apis[1].base, 'https://services.example.com');
+  assert.equal(config.warnings.length, 3);
+  assert.deepEqual(defaultConfig().apis, []);
+});

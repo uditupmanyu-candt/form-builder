@@ -83,7 +83,19 @@ them (same ID) or hides them (`Show` = `false`), with no code change:
 They are fake visitors, used only in the builder's preview and with `?as=<ID>` on preview hosts.
 The settings sheet must be previewed for the list to change.
 
-## Opening a form
+### `apis` tab (optional: what a button can trigger)
+
+The APIs a form button can call on its own (builder: select the button → **Action** → *Triggers*):
+
+| ID | Label | Method | Endpoint | API Base | Description |
+|---|---|---|---|---|---|
+| `feedback` | Send feedback | POST | `/v1/feedback` | `/udit/drafts/udit/sample-api` | |
+| `account` | Save account settings | PUT | `/v1/profile/me/account` | | |
+
+`Method` is GET, POST, PUT, PATCH or DELETE (blank = POST); `Endpoint` starts with `/`. A blank
+`API Base` uses the form's. Picking an API copies its method, endpoint and base into the button,
+so the form keeps working if the tab changes later.
+
 
 **Open a form** (toolbar) opens a picker like the AEM asset picker: Recent and quick locations on the
 left, folders and forms as cards (grid or list) with search, and the selected form's details on the
@@ -118,6 +130,24 @@ How a form uses it (`blocks/form-container/sample-api.js`):
 - **To go live:** change the API base to the real API (`https://services.ustacoaching.com`).
 
 `users` (an earlier, flatter sample sheet) is only used by the *Coach profile (sample API)* demo.
+
+## Buttons with their own action
+
+A form can have several buttons, each doing something different. Select a button → **Action**:
+
+| Setting | Column (form-button tab) | Meaning |
+|---|---|---|
+| Triggers | `Action API` | blank = the form's own save (its Saving settings, as before); an ID from the `apis` tab; `custom` = another endpoint |
+| Method / Endpoint / API base URL | `Action Method`, `Action Endpoint`, `Action API Base` | filled in from the apis tab; blank base = the form's API Base |
+| Sends | `Action Sends` | blank = the whole form; `section` = only the fields in the button's section; `fields` = only the fields picked below |
+| Fields it sends | `Action Fields` | data names, comma-separated (a checklist in the builder) |
+| Clear what it sent afterwards | `Clear After Action` | true / blank |
+
+Each button checks only the fields it sends, so a visitor can send feedback without filling in
+the rest. Fields a button sends on its own are left out of the form's main save. A button with an
+action is always enabled; visitor values are never sent. The builder flags a missing endpoint, an
+API ID that isn't in the apis tab, and picked fields the form doesn't have. Demo:
+`/udit/drafts/udit/presets/usta-feedback-and-submit` (page `form-demos/usta-feedback-and-submit`).
 
 ## In the page or as a pop-up
 

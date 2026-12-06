@@ -210,12 +210,13 @@ main .form-container.block {
   content: '⚠ ';
 }
 
-.form-container .fc-item:has(:user-invalid) .fc-error:not(:empty) {
+/* .is-fresh: fields a button just cleared start over (no messages until edited or sent again) */
+.form-container .fc-item:has(:user-invalid) .fc-error:not(:empty, .is-fresh *) {
   display: block;
 }
 
-.form-container .fc-item input:user-invalid:not([type='radio'], [type='checkbox']),
-.form-container .fc-item select:user-invalid {
+.form-container .fc-item input:user-invalid:not([type='radio'], [type='checkbox'], .is-fresh *),
+.form-container .fc-item select:user-invalid:not(.is-fresh *) {
   border: 2px solid var(--fc-error);
 }
 
