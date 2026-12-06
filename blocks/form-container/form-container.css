@@ -265,6 +265,14 @@ main .form-container.block {
   border-left: 4px solid var(--fc-accent);
 }
 
+/* links inside text (descriptions, notices) are underlined: never told apart by colour alone */
+.form-container .fc-section-description a,
+.form-container .fc-description a,
+.form-container .fc-notice p a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* pop-up (popup.js, form row "Open As" = popup): the brand's card becomes the pop-up */
 main .form-container.block.fc-has-popup {
   min-height: 0;
