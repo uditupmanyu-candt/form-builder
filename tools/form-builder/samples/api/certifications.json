@@ -1,7 +1,0 @@
-[
-  { "code": "NONE", "name": "Not certified yet" },
-  { "code": "LEVEL_1", "name": "Level 1 – Foundations" },
-  { "code": "LEVEL_2", "name": "Level 2 – Developing players" },
-  { "code": "LEVEL_3", "name": "Level 3 – Performance" },
-  { "code": "MASTER", "name": "Master coach" }
-]

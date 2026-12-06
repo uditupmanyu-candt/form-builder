@@ -134,8 +134,23 @@ function takeCarry() {
  * Sample data (`Preview Data`): a sheet of key / value rows, or a JSON object shaped like the
  * API's own response (a saved sample of it). Visitor values never come from it.
  */
-function applySample(data, sample) {
-  const keyed = sheetRows(sample, 'data').filter((r) => text(r.key));
+// a sample users sheet's columns that describe the visitor (visitor.*), not their data
+const USER_COLUMNS = ['id', 'label', 'signed in', 'membership', 'package', 'safe play', 'age',
+  'school partner', 'show'];
+
+function applySample(data, sample, persona = '') {
+  const rows = sheetRows(sample, 'data');
+  // a sample users sheet (one row per kind of visitor): the row of the visitor previewed as
+  if (rows.length && 'ID' in rows[0] && !('key' in rows[0])) {
+    const row = rows.find((r) => text(r.ID).toLowerCase() === (persona || 'signed-out'));
+    Object.entries(row || {}).forEach(([col, value]) => {
+      const name = col.trim();
+      if (USER_COLUMNS.includes(name.toLowerCase()) || isVisitorName(name) || text(value) === '') return;
+      setPath(data, name === 'Coach Type' ? 'coachType' : name, value);
+    });
+    return;
+  }
+  const keyed = rows.filter((r) => text(r.key));
   if (keyed.length) {
     keyed.forEach((r) => { if (!isVisitorName(r.key)) setPath(data, text(r.key), r.value); });
   } else if (sample && typeof sample === 'object' && !Array.isArray(sample)) {
@@ -399,7 +414,7 @@ export default async function decorate(block) {
       signedIn = !!visitor?.signedIn;
       if (inherited(top, 'Preview Data')) {
         const sample = await fetchJson(inherited(top, 'Preview Data'));
-        applySample(data, sample);
+        applySample(data, sample, persona.name);
       }
     } else if (/^api$/i.test(text(row['Get data from'])) && endpoint && token) {
       signedIn = true;

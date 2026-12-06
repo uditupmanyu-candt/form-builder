@@ -19,6 +19,9 @@
  *   Builder preview. Never active on *.aem.live or production, and never mixed with a real
  *   sign-in: with a persona no profile call is made.
  *
+ * The persona list can also come from a sample users sheet in content (settings `personas-sheet`,
+ * e.g. /udit/drafts/udit/sample-api/users): same columns as the personas tab.
+ *
  * Where the profile comes from: page metadata `visitor-profile-endpoint`, else the site's form
  * builder settings (/configs/form-builder.json → settings → profile-endpoint). https only.
  *
@@ -89,7 +92,7 @@ export const VISITOR_FIELDS = [
     type: 'text',
     label: 'Safe Play status',
     legacy: 'userSafePlay',
-    values: [['', '(none)'], ['APPROVED', 'Approved'], ['NOTSTARTED', 'Not started'], ['EXPIRED', 'Expired']],
+    values: [['', '(none)'], ['APPROVED', 'Approved'], ['PENDING', 'Pending'], ['NOTSTARTED', 'Not started'], ['NOTAPPROVED', 'Not approved'], ['EXPIRED', 'Expired']],
   },
   {
     name: 'safePlayApproved', type: 'boolean', label: 'Safe Play approved', legacy: 'userIsSafePlayApproved',
@@ -230,7 +233,9 @@ const cell = (r, ...names) => {
  */
 export function personasFromSheet(json) {
   const out = {};
-  (json?.personas?.data || []).forEach((r) => {
+  // the settings sheet's personas tab, a users sheet ({ data }) or plain rows
+  const rows = (Array.isArray(json) && json) || json?.personas?.data || json?.data || [];
+  rows.forEach((r) => {
     const id = cell(r, 'id').toLowerCase();
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) return;
     if (/^(false|no|0)$/i.test(cell(r, 'show'))) { out[id] = null; return; }
@@ -268,11 +273,17 @@ export function loadPersonas() {
     personasPromise = Promise.all([
       read(`${codeBase()}/scripts/visitor/personas.json`),
       read('/configs/form-builder.json'),
-    ]).then(([builtIn, settings]) => {
+    ]).then(async ([builtIn, settings]) => {
       const all = { ...(builtIn?.personas || {}) };
-      Object.entries(personasFromSheet(settings)).forEach(([id, p]) => {
+      const apply = (list) => Object.entries(list).forEach(([id, p]) => {
         if (p) all[id] = p; else delete all[id];
       });
+      apply(personasFromSheet(settings));
+      // settings `personas-sheet`: a sample users sheet in content (one row per kind of visitor)
+      const sheet = (settings?.settings?.data || [])
+        .find((r) => String(r.key ?? r.Key).trim().toLowerCase() === 'personas-sheet');
+      const path = String(sheet?.value ?? sheet?.Value ?? '').trim().replace(/\.json$/i, '');
+      if (path.startsWith('/')) apply(personasFromSheet(await read(`${path}.json`)));
       return all;
     });
   }

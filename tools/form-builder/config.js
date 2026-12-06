@@ -14,7 +14,9 @@
  *             `starter:blank` for the empty form. Brands = blank (all) or `brand-a, brand-b`.
  *   settings  key | value
  *             default-brand, default-folder, presets-folder, allow-blank (true|false),
- *             profile-endpoint (visitor data, e.g. https://services.example.com/v1/profile/lightweight)
+ *             profile-endpoint (visitor data, e.g. https://services.example.com/v1/profile/lightweight),
+ *             personas-sheet (a sample users sheet: the "Preview as" list, e.g.
+ *             /udit/drafts/udit/sample-api/users)
  *
  * Pure logic + one fetch; no DOM. See README.md in this folder for an example sheet.
  */
@@ -32,7 +34,7 @@ export const BUILT_IN_STARTERS = [
 ];
 
 export const BRAND_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-const SETTING_KEYS = ['default-brand', 'default-folder', 'presets-folder', 'allow-blank', 'profile-endpoint'];
+const SETTING_KEYS = ['default-brand', 'default-folder', 'presets-folder', 'allow-blank', 'profile-endpoint', 'personas-sheet'];
 
 const isFolder = (v) => /^\/[^?#\s]*$/.test(v);
 const asFolder = (v) => (text(v) ? `/${text(v).replace(/^\/+|\/+$/g, '')}`.replace(/\/{2,}/g, '/') : '');

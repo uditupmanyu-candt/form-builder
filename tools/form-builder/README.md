@@ -90,15 +90,24 @@ left, folders and forms as cards (grid or list) with search, and the selected fo
 right (title, brand, fields, steps, sub-forms, visitor rules, where it saves, last changed).
 Double-click or **Open**; **Open by path** works everywhere.
 
-## Sample API data
+## Sample API data and sample users (in Document Authoring)
 
-`samples/api/` holds sample API responses: `profile.json` (a coach profile, shaped like the API's
-own response), `certifications.json` and `topics.json` (option lists). The **Coach profile (sample
-API)** form (`/udit/drafts/udit/presets/api-profile`) uses them: API base `/tools/form-builder/samples/api`, pre-fill `GET /profile.json`,
-options from `/certifications.json` and `/topics.json`, and **Sample data sheet** = `profile.json`.
-A sample data sheet may be key / value rows or a JSON object shaped like the API response.
-Signed out, or as a test persona, the sample stands in for the API. Swap the API base for the real
-one to go live.
+Until the USTA APIs are connected, sample API data lives as sheets in the site's content, folder
+`/udit/drafts/udit/sample-api/`:
+
+| Sheet | What it is |
+|---|---|
+| `users` | One row per kind of visitor: `ID`, `Label`, `Signed In`, `Membership`, `Package`, `Safe Play`, `Age`, `Coach Type`, `School Partner`, then their profile data in data-name columns (`firstName`, `contactEmail`, `address.city`, `playerTypes` as a comma list …) |
+| `us-states`, `certifications`, `topics` | Option lists (`Label` / `Value`), loaded by fields whose options come from the API |
+
+- **Preview as** lists these users (settings `personas-sheet` = `/udit/drafts/udit/sample-api/users`),
+  so `visitor.under18`, `visitor.safePlayApproved`, `visitor.package` … follow each row.
+- A form whose **Sample data sheet** is the users sheet is pre-filled with the row of the user
+  you preview as (signed out = the `signed-out` row).
+- A form's **API base URL** = `/udit/drafts/udit/sample-api` makes "options from the API" read
+  these sheets (e.g. Reference Endpoint `/us-states.json`). To go live, change the API base to
+  the real API.
+- Add a row to `users` to add a kind of visitor; nothing else changes.
 
 ## In the page or as a pop-up
 

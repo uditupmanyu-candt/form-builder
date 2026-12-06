@@ -91,7 +91,9 @@ export default async function create(row, ctx) {
       return controls.find((c) => c.checked)?.value ?? null;
     },
     setValue(value) {
-      const values = (Array.isArray(value) ? value : [value]).filter((v) => v != null).map(String);
+      // a list may also come as text: "A, B" or one per line (sample data sheets)
+      const given = multiple && typeof value === 'string' ? value.split(/\s*[,\n]\s*/) : value;
+      const values = (Array.isArray(given) ? given : [given]).filter((v) => v != null && v !== '').map(String);
       controls.forEach((c) => { c.checked = values.includes(c.value); });
     },
     setReadonly(readonly) {
