@@ -36,6 +36,7 @@ import {
   upsertPresetRow,
 } from './config.js';
 import { pickFolder, pickForms } from './folder-picker.js';
+import { pickForm } from './form-picker.js';
 import { inlineInclude, sameForm } from '../../blocks/form-container/include.js';
 
 const DEVICES = { Desktop: 1280, Tablet: 768, Mobile: 375 };
@@ -118,11 +119,6 @@ async function fetchSheet(path) {
   const json = await readSheet(path);
   if (!isFormWorkbook(json)) throw new Error('This sheet has no form-container tab, so it is not a form.');
   return json;
-}
-
-async function listFolder(folder) {
-  if (state.mode !== 'da') return [];
-  return (await state.da.list(folder)).filter((i) => i.ext === 'json');
 }
 
 const storageKey = (path) => `form-builder:backup:${state.org}/${state.repo}${path}`;
@@ -463,8 +459,9 @@ function renderToolbar() {
       type: 'button', class: 'fb-button', onclick: newFormDialog, title: 'Start a new form from a starter',
     }, '+ New form'),
     h('button', {
-      type: 'button', class: 'fb-path', onclick: openDialog, title: 'Open another form',
-    }, state.path ? `${state.path}.json` : 'Open a form…'),
+      type: 'button', class: 'fb-button', onclick: openDialog, title: 'Browse the site\'s forms and open one',
+    }, 'Open a form'),
+    state.path ? h('span', { class: 'fb-path', title: 'The open form' }, `${state.path}.json`) : null,
     state.isNew ? h('span', { class: 'fb-badge fb-new' }, 'New: not saved yet') : null,
     state.brand.id ? h('span', { class: 'fb-badge', title: 'This form\'s brand' }, `Brand: ${state.config.brands.find((b) => b.id === state.brand.id)?.label || BRANDS[state.brand.id]?.label || state.brand.id}`) : null,
     h('span', { class: 'fb-dirty' }, state.wb && dirty && !state.isNew ? '● Unsaved changes' : ''),
@@ -1057,45 +1054,28 @@ function chainCheck() {
   return line;
 }
 
-function openDialog() {
-  const { dialog, close } = dialogShell('Open a form');
-  const input = h('input', {
-    type: 'text', id: 'fb-open-path', placeholder: `${startFolder(state.config)}/my-form`, value: state.isNew ? '' : state.path,
+/** "Open a form": the asset-picker-style browser (form-picker.js). */
+async function openDialog() {
+  const { config } = state;
+  const folder = state.path && !state.isNew ? state.path.replace(/\/[^/]*$/, '') || '/' : startFolder(config, brandOf(state.wb));
+  const locations = [
+    ['Site root', '/'],
+    ['Forms folder', config.settings.defaultFolder],
+    ...config.brands.filter((b) => b.defaultFolder).map((b) => [`${b.label} forms`, b.defaultFolder]),
+    config.settings.presetsFolder ? ['Presets', config.settings.presetsFolder] : null,
+  ].filter(Boolean).filter(([, p], i, all) => all.findIndex(([, q]) => q === p) === i);
+  const path = await pickForm({
+    start: folder,
+    list: state.mode === 'da' ? (f) => state.da.list(f) : null,
+    read: readSheet,
+    recent: readStore(RECENT_KEY, []),
+    locations,
+    current: state.isNew ? '' : state.path,
   });
-  const list = h('ul', { class: 'fb-file-list' });
-  const folder = h('input', { type: 'text', id: 'fb-open-folder', value: state.path ? state.path.replace(/\/[^/]*$/, '') || '/' : startFolder(state.config) });
-  const message = h('p', { class: 'fb-hint' });
-  const open = async (path) => {
-    if (isDirty() && !window.confirm('Discard your unsaved changes?')) return; // eslint-disable-line no-alert
-    if (await load(path)) close();
-    else message.textContent = $('.fb-status', ui.toolbar)?.textContent || 'Could not open that form.';
-  };
-  const fileItem = (path) => h('li', {}, h('button', { type: 'button', class: 'fb-link', onclick: () => open(path) }, `${path}.json`));
-  const browse = async () => {
-    list.textContent = '';
-    try {
-      const files = (await listFolder(normalisePath(folder.value))).map((i) => i.path);
-      if (!files.length) list.append(h('li', { class: 'fb-hint' }, 'No sheets in this folder.'));
-      files.forEach((f) => list.append(fileItem(f)));
-    } catch (e) {
-      list.append(h('li', { class: 'fb-hint' }, e.message));
-    }
-  };
-  const recent = readStore(RECENT_KEY, []);
-  dialog.append(
-    h('form', {
-      onsubmit: (e) => { e.preventDefault(); open(input.value); },
-    }, h('label', { htmlFor: 'fb-open-path' }, 'Sheet path'), h('div', { class: 'fb-row' }, input, h('button', { type: 'submit', class: 'fb-button fb-primary' }, 'Open'))),
-    message,
-    recent.length ? h('div', {}, h('h3', {}, 'Recent'), h('ul', { class: 'fb-file-list' }, recent.map(fileItem))) : null,
-    state.mode === 'da' ? h('div', {}, h('h3', {}, 'Browse'), h('form', {
-      class: 'fb-row', onsubmit: (e) => { e.preventDefault(); browse(); },
-    }, h('label', { htmlFor: 'fb-open-folder', class: 'fb-visually-hidden' }, 'Folder'), folder, folderBrowseButton(folder, browse), h('button', { type: 'submit', class: 'fb-button' }, 'List')), list) : h('p', { class: 'fb-hint' }, 'Browsing folders works when the builder is opened from Document Authoring.'),
-    h('div', { class: 'fb-dialog-actions' }, h('button', { type: 'button', class: 'fb-button', onclick: () => { close(); newFormDialog(); } }, '+ New form instead'), h('button', { type: 'button', class: 'fb-button', onclick: close }, 'Cancel')),
-  );
-  document.body.append(dialog);
-  dialog.showModal();
-  if (state.mode === 'da') browse();
+  if (!path) return;
+  // eslint-disable-next-line no-alert
+  if (isDirty() && !window.confirm('Discard your unsaved changes?')) return;
+  await load(path);
 }
 
 /* ------------------------------------------------------------------------------------ */

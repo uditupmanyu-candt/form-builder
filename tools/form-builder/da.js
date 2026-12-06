@@ -171,6 +171,7 @@ export function client({
         path: String(i.path || '').replace(`/${org}/${repo}`, '').replace(/\.[a-z]+$/i, ''),
         ext: i.ext || '',
         name: i.name || '',
+        modified: i.lastModified ? new Date(i.lastModified) : null,
       }));
     }
     const dir = folder === '/' ? '/' : `${folder}/`;
@@ -182,7 +183,10 @@ export function client({
       const raw = String(i.name || '').replace(/\/$/, ''); // folders end with "/"
       const m = String(i.name || '').endsWith('/') ? null : raw.match(/^(.*)\.([a-z0-9]+)$/i);
       const name = m ? m[1] : raw;
-      return { path: name ? `${dir}${name}` : '', ext: m ? m[2].toLowerCase() : '', name };
+      const modified = i['last-modified'] ? new Date(i['last-modified']) : null;
+      return {
+        path: name ? `${dir}${name}` : '', ext: m ? m[2].toLowerCase() : '', name, modified,
+      };
     });
   };
   return {

@@ -11,7 +11,8 @@ import { BUILT_IN_STARTERS } from './config.js';
 const DEMOS = BUILT_IN_STARTERS.filter((s) => s.id !== 'blank');
 const PERSONAS = [
   ['signed-out', 'Signed out'], ['no-membership', 'Signed in, no membership'], ['baseline', 'Baseline member'],
-  ['pro', 'Pro member'], ['school-partner', 'School partner'], ['under-18', 'Under 18'],
+  ['pro', 'Pro member'], ['pro-plus', 'Pro Plus member'], ['school-partner', 'School partner'],
+  ['under-18', 'Under 18'],
 ];
 
 function el(tag, props = {}, ...kids) {

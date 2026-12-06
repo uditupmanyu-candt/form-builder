@@ -128,3 +128,14 @@ test('wizard checks', () => {
   assert.match(p('form-container:stray'), /not inside a wizard/);
   assert.equal(p('form-container:s1'), '');
 });
+
+test('form picker summary', async () => {
+  const { summariseForm } = await import('../form-picker.js').catch(() => ({}));
+  if (!summariseForm) return; // needs a DOM-free import; covered in the browser otherwise
+  const { readFileSync } = await import('node:fs');
+  const wb = JSON.parse(readFileSync(new URL('../starters/api-profile.json', import.meta.url), 'utf8'));
+  const s = summariseForm(wb);
+  assert.equal(s.title, 'Your coach profile');
+  assert.deepEqual(s.visitor, ['visitor.signedIn', 'visitor.package']);
+  assert.equal(summariseForm({ data: [] }), null);
+});

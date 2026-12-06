@@ -43,3 +43,28 @@ test('the raw profile never leaks into visitor values', () => {
   const known = new Set(VISITOR_FIELDS.map((f) => f.name));
   Object.keys(v).forEach((k) => assert.ok(known.has(k), `${k} is in the registry`));
 });
+
+test('personas from the site settings sheet: add, change, hide', async () => {
+  const { personasFromSheet } = await import('../../../scripts/visitor/visitor.js');
+  const sheet = {
+    personas: {
+      data: [
+        {
+          ID: 'pro-plus-pending', Label: 'Pro Plus, Safe Play pending', 'Signed In': 'true', Membership: 'ACTIVE', Package: 'PRO_PLUS', 'Safe Play': 'NOTSTARTED', Age: '40',
+        },
+        { ID: 'guest', Label: 'Guest', 'Signed In': 'false' },
+        { ID: 'lapsed', Show: 'false' },
+        { ID: 'Bad ID!', Label: 'ignored' },
+      ],
+    },
+  };
+  const p = personasFromSheet(sheet);
+  assert.deepEqual(Object.keys(p).sort(), ['guest', 'lapsed', 'pro-plus-pending']);
+  assert.equal(p.lapsed, null, 'Show = false hides a built-in persona');
+  assert.equal(p.guest.profile, null);
+  const v = visitorFromProfile(p['pro-plus-pending'].profile);
+  assert.equal(v.package, 'PRO_PLUS');
+  assert.equal(v.isMember, true);
+  assert.equal(v.safePlayApproved, false);
+  assert.ok(v.age >= 39 && v.age <= 40);
+});

@@ -34,6 +34,7 @@ export const BUILT_IN_STARTERS = [
   // demos rebuilt from ustacoaching.com's own multi-step pop-ups
   { id: 'usta-quiz', label: 'USTA coaching quiz', description: 'ustacoaching.com quiz: questions change with your answers; the result screen is picked by rules.' },
   { id: 'usta-onboarding', label: 'USTA onboarding', description: 'ustacoaching.com onboarding: coaching questions, demographics, fast-track; closing screen by visitor (school partner).' },
+  { id: 'api-profile', label: 'Coach profile (sample API)', description: 'Pre-filled from sample API data, options loaded from the API, and a section only signed-in Pro Plus members see.' },
   { id: 'usta-join', label: 'USTA join', description: 'ustacoaching.com Join: personal info, provider type (non-members only), business, referral, package by age with a Safe Play check.' },
 ];
 

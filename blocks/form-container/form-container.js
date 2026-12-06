@@ -127,6 +127,21 @@ function takeCarry() {
   }
 }
 
+/**
+ * Sample data (`Preview Data`): a sheet of key / value rows, or a JSON object shaped like the
+ * API's own response (a saved sample of it). Visitor values never come from it.
+ */
+function applySample(data, sample) {
+  const keyed = sheetRows(sample, 'data').filter((r) => text(r.key));
+  if (keyed.length) {
+    keyed.forEach((r) => { if (!isVisitorName(r.key)) setPath(data, text(r.key), r.value); });
+  } else if (sample && typeof sample === 'object' && !Array.isArray(sample)) {
+    Object.entries(sample).forEach(([k, v]) => {
+      if (!k.startsWith(':') && k !== 'visitor') data[k] = JSON.parse(JSON.stringify(v));
+    });
+  }
+}
+
 /** fetch → { status, json } (json null when the body isn't JSON); network errors → status 0. */
 async function request(url, init) {
   try {
@@ -381,7 +396,7 @@ export default async function decorate(block) {
       signedIn = !!visitor?.signedIn;
       if (inherited(top, 'Preview Data')) {
         const sample = await fetchJson(inherited(top, 'Preview Data'));
-        sheetRows(sample, 'data').forEach((r) => { if (text(r.key)) setPath(data, text(r.key), r.value); });
+        applySample(data, sample);
       }
     } else if (/^api$/i.test(text(row['Get data from'])) && endpoint && token) {
       signedIn = true;
@@ -401,7 +416,7 @@ export default async function decorate(block) {
       signedIn = true;
     } else if (inherited(top, 'Preview Data')) {
       const sample = await fetchJson(inherited(top, 'Preview Data'));
-      sheetRows(sample, 'data').forEach((r) => { if (text(r.key)) setPath(data, text(r.key), r.value); });
+      applySample(data, sample);
       notice.dataset.mode = 'preview';
     } else {
       notice.dataset.mode = notice.dataset.mode || 'signed-out';

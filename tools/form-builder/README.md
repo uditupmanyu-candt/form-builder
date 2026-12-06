@@ -72,6 +72,41 @@ A complete example is in [`samples/form-builder.config.json`](samples/form-build
 | `allow-blank` | `true` / `false` | `false` hides the Blank starter |
 | `profile-endpoint` | `https://…/v1/profile/lightweight` | Visitor profile API (https only) |
 
+### `personas` tab (optional: the "Preview as" list)
+
+The built-in test personas live in `scripts/visitor/personas.json`. This tab adds personas, changes
+them (same ID) or hides them (`Show` = `false`), with no code change:
+
+| ID | Label | Signed In | Membership | Package | Safe Play | Age | Coach Type | School Partner | Show |
+|---|---|---|---|---|---|---|---|---|---|
+| `pro-plus-pending` | Pro Plus, Safe Play pending | true | ACTIVE | PRO_PLUS | NOTSTARTED | 42 | FT_PROF_COACH | | |
+| `lapsed` | | | | | | | | | false |
+
+They are fake visitors, used only in the builder's preview and with `?as=<ID>` on preview hosts.
+The settings sheet must be previewed for the list to change.
+
+## Opening a form
+
+**Open a form** (toolbar) opens a picker like the AEM asset picker: Recent and quick locations on the
+left, folders and forms as cards (grid or list) with search, and the selected form's details on the
+right (title, brand, fields, steps, sub-forms, visitor rules, where it saves, last changed).
+Double-click or **Open**; **Open by path** works everywhere.
+
+## Sample API data
+
+`samples/api/` holds sample API responses: `profile.json` (a coach profile, shaped like the API's
+own response), `certifications.json` and `topics.json` (option lists). The **Coach profile (sample
+API)** starter uses them: API base `/tools/form-builder/samples/api`, pre-fill `GET /profile.json`,
+options from `/certifications.json` and `/topics.json`, and **Sample data sheet** = `profile.json`.
+A sample data sheet may be key / value rows or a JSON object shaped like the API response.
+Signed out, or as a test persona, the sample stands in for the API. Swap the API base for the real
+one to go live.
+
+## Demo page
+
+`/tools/form-builder/demo.html?form=<starter id>&as=<persona>` shows a built-in starter in a real
+site page, with no Document Authoring content needed.
+
 ## Brands
 
 A brand is a look (CSS) and, optionally, behaviour (JS) for forms. The **code** side lives in

@@ -210,15 +210,71 @@ const personasAllowed = () => previewAllowed() || inFormBuilder();
 
 const codeBase = () => window.hlx?.codeBasePath || '';
 
+const yes = (v) => /^(true|yes|1|x)$/i.test(String(v ?? '').trim());
+const cell = (r, ...names) => {
+  const key = Object.keys(r || {}).find((k) => names.some((n) => k.trim().toLowerCase() === n));
+  return key ? String(r[key] ?? '').trim() : '';
+};
+
+/**
+ * Personas from the site settings sheet (/configs/form-builder.json, `personas` tab), so authors
+ * can add, change or hide test personas without code. One row per persona:
+ *   ID | Label | Signed In | Membership | Package | Safe Play | Age | Coach Type | School Partner
+ *   | Show
+ *   Membership = ACTIVE, CANCELED/PENDING_EXPIRATION, LAPSED, SUSPENDED, INACTIVE, CANCELED,
+ *                or blank (no membership)
+ *   Package    = BASELINE, RALLY, PRO, PRO_PLUS;  Safe Play = APPROVED, NOTSTARTED, EXPIRED
+ *   Show = false hides a persona (also a built-in one, by its ID).
+ * A row is turned into the same fake /profile/lightweight response the built-in personas use.
+ * @returns {Record<string, { label: string, profile: object|null }|null>} null = hidden
+ */
+export function personasFromSheet(json) {
+  const out = {};
+  (json?.personas?.data || []).forEach((r) => {
+    const id = cell(r, 'id').toLowerCase();
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) return;
+    if (/^(false|no|0)$/i.test(cell(r, 'show'))) { out[id] = null; return; }
+    if (!yes(cell(r, 'signed in')) && cell(r, 'signed in') !== '') {
+      out[id] = { label: cell(r, 'label') || id, profile: null };
+      return;
+    }
+    const age = Number.parseInt(cell(r, 'age'), 10);
+    // born on 1 January: exactly `age` years old today
+    const dob = Number.isFinite(age) ? `${new Date().getFullYear() - age}-01-01` : '';
+    const status = cell(r, 'membership').toUpperCase();
+    out[id] = {
+      label: cell(r, 'label') || id,
+      profile: {
+        ...(dob ? { dateOfBirth: dob } : {}),
+        safePlayStatus: cell(r, 'safe play').toUpperCase() || 'NOTSTARTED',
+        ...(cell(r, 'coach type') ? { coachType: cell(r, 'coach type').toUpperCase() } : {}),
+        ...(yes(cell(r, 'school partner')) ? { isSchoolPartner: true } : {}),
+        membership: status ? { status, packageCode: cell(r, 'package').toUpperCase() } : {},
+      },
+    };
+  });
+  return out;
+}
+
 let personasPromise;
-/** The test personas ({ id: { label, profile } }), loaded once, preview hosts only. */
+/**
+ * The test personas ({ id: { label, profile } }), loaded once, preview hosts and the Form
+ * Builder only: the built-in personas.json, then the site settings sheet's `personas` tab.
+ */
 export function loadPersonas() {
   if (!personasAllowed()) return Promise.resolve({});
   if (!personasPromise) {
-    personasPromise = fetch(`${codeBase()}/scripts/visitor/personas.json`)
-      .then((r) => (r.ok ? r.json() : {}))
-      .then((json) => json?.personas || {})
-      .catch(() => ({}));
+    const read = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    personasPromise = Promise.all([
+      read(`${codeBase()}/scripts/visitor/personas.json`),
+      read('/configs/form-builder.json'),
+    ]).then(([builtIn, settings]) => {
+      const all = { ...(builtIn?.personas || {}) };
+      Object.entries(personasFromSheet(settings)).forEach(([id, p]) => {
+        if (p) all[id] = p; else delete all[id];
+      });
+      return all;
+    });
   }
   return personasPromise;
 }

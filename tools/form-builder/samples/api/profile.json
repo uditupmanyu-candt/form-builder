@@ -1,0 +1,12 @@
+{
+  "firstName": "Jordan",
+  "lastName": "Lee",
+  "contactEmail": "jordan.lee@example.com",
+  "mobilePhone": "(512) 555-0142",
+  "address": { "city": "Austin", "state": "TX", "zip": "73301" },
+  "coachType": "PT_PROF_COACH",
+  "certification": { "level": "LEVEL_2" },
+  "interests": ["DRILLS", "SESSIONS"],
+  "membership": { "since": "2023-04-12", "packageName": "Pro Plus" },
+  "insurance": { "certificateEmail": "", "facility": "" }
+}
