@@ -1,0 +1,118 @@
+# Form Builder
+
+A visual editor for **form-container** workbooks, run as a Document Authoring app:
+
+```
+https://da.live/app/{org}/{site}/tools/form-builder        (add ?ref=<branch> to try a branch)
+```
+
+Outside Document Authoring (`/tools/form-builder.html` on a preview host or localhost) it runs
+**read-only** against the site's published sheets, which is enough for development.
+
+It works with classic Document Authoring sites (`admin.da.live`) and with AEM source API sites
+(`api.aem.live`, content source type `sourcebus`). The site's configuration picks which one
+(`da.js` → `contentBackend()`).
+
+| File | What it does |
+|---|---|
+| `form-builder.js` | The app: outline, live preview, settings, dialogs |
+| `model.js` | Workbook ⇄ outline tree; every edit mutates the workbook in place (no DOM) |
+| `schema.js` | What each sheet column means to an author (settings panel groups) |
+| `rules.js` | "Show when" rules: reading, writing, checking (no DOM) |
+| `config.js` | The site's brands, presets and settings sheet (no DOM) |
+| `da.js` | Reading / writing sheets, folder listing, previewing |
+| `folder-picker.js` | The folder browser used by New form, Save here and Open |
+| `preview.*` | The live preview frame (renders the real block) |
+| `form-library.*` | The page editor's "Forms" library panel |
+| `starters/*.json` | Built-in starter forms |
+| `tests/*.test.mjs` | Unit tests: `npm run test:form-builder` |
+
+## Site settings: `/configs/form-builder.json`
+
+One sheet per site, in content. Authors edit it like any other sheet. When it is missing the
+builder behaves as before (no brands, the built-in starters, the default folder). Problems in the
+sheet are shown to authors as a warning banner, never as an error: a typo can't lock anyone out.
+A complete example is in [`samples/form-builder.config.json`](samples/form-builder.config.json).
+
+### `brands` tab
+
+| ID | Label | Description | Default Folder |
+|---|---|---|---|
+| `usta` | USTA | USTA green and gold | `/forms/usta` |
+| `net-generation` | Net Generation | Bright, rounded, playful | `/forms/net-generation` |
+
+- **ID**: lowercase letters, digits and dashes. The brand's look and behaviour live in the code
+  repo at `blocks/form-container/brands/<id>/<id>.css` and (optional) `<id>.js`. A sheet can
+  never point at CSS or JS somewhere else.
+- **Default Folder**: where new forms for this brand go first.
+
+### `presets` tab (what "Start from" offers)
+
+| ID | Label | Description | Source | Brands | Order |
+|---|---|---|---|---|---|
+| `contact` | Contact | | `starter:contact` | | 1 |
+| `coach-signup` | Coach sign-up | Approved sign-up form | `/forms/presets/coach-signup` | `usta` | 4 |
+
+- **Source**: `starter:<id>` for a built-in starter (`blank`, `contact`, `registration`,
+  `survey`, `wizard`, `member-only`), or the path of **any form in content**.
+- **Brands**: blank = every brand; otherwise a comma-separated list of brand IDs.
+- **Order**: lowest first.
+- Without a `presets` tab, every built-in starter is offered.
+- **Save as preset** in the builder copies the open form into `presets-folder` and adds or
+  updates its row here (after the author confirms).
+
+### `settings` tab (`key` | `value`)
+
+| key | value | Meaning |
+|---|---|---|
+| `default-brand` | `usta` | Brand for new forms (must be in the brands tab) |
+| `default-folder` | `/forms` | Folder for new forms when the brand has none |
+| `presets-folder` | `/forms/presets` | Where "Save as preset" saves copies |
+| `allow-blank` | `true` / `false` | `false` hides the Blank starter |
+| `profile-endpoint` | `https://…/v1/profile/lightweight` | Visitor profile API (https only) |
+
+## Brands
+
+A brand is a look (CSS) and, optionally, behaviour (JS) for forms. The **code** side lives in
+`blocks/form-container/brands/`, and the site settings sheet decides which brands authors can
+pick (`brands` tab). A form picks its brand in the form settings (**Brand**, saved in the
+form row's `Brand` cell). A blank brand gives the site's own look, as before.
+
+1. Add the brand to `blocks/form-container/brands/brands.js` (`BRANDS`). Only brands listed
+   there are ever loaded, and only from that folder: a sheet can name a brand, never a URL.
+2. Add `brands/<id>/<id>.css`. Set the `--fc-*` tokens from `form-container.css` on
+   `.form-container.fc-brand-<id>`: colours, `--fc-radius`, `--button-border-radius`,
+   `--fc-control-height`, `--fc-control-padding`, `--fc-font-family`, and the card frame
+   (`--fc-block-bg`, `--fc-block-padding`, `--fc-block-radius`). Use the project breakpoints
+   (768 / 1024 / 1280, `min-width` only).
+3. Optional: `brands/<id>/<id>.js` (set `script: true` in `BRANDS`). Its default export is a set
+   of hooks, all optional: `onRender`, `validators`, `beforeSubmit`, `afterSubmit`, `onStep`
+   and `visitorFromProfile` (see the comment in `brands.js`). A hook that throws is logged and
+   skipped. Hooks get visitor values read-only (`ctx.visitor`), and a top-level `visitor` key
+   is removed from whatever `beforeSubmit` returns.
+4. **Brand checks:** a field's **Brand check** setting (`Validator` cell) names one of the
+   brand's `validators`. It runs after the field's own checks.
+5. Add the brand to the site settings sheet so authors can pick it.
+
+Sample brands: `usta` (the site's own look) and `net-generation` (light card, blue accents,
+checks `usta-number` and `not-in-past`).
+
+## Visitor data
+
+Rules can read the visitor's segment as `visitor.*` (for example `visitor.isMember`,
+`visitor.age >= 18` or `not visitor.under18`). The builder lists them in the **Visitor** group of
+"Show when", and **Preview as** shows the form as one of the test personas. The preview never
+uses a real sign-in.
+
+- The values come from `scripts/visitor/visitor.js` and `personas.json`. These are a **copy** of
+  `scripts/user-context.js`, which the `form` block, header and cards keep using unchanged.
+  `tests/visitor.test.mjs` fails if the two ever give different values.
+- **Leave out** (`When hidden for visitor` = `leave out`): for rules that read visitor values
+  only, the part is left out of the page when the visitor doesn't match, so it is not drawn,
+  prefilled, checked or sent.
+- **Send back** (form setting): *only this form's fields* (the default for new forms), *changed
+  fields only*, or *everything loaded* (blank, the behaviour of older forms).
+- Visitor values are never sent: not as a field, not through any payload setting, not from a
+  brand hook.
+- With a test persona (preview hosts only, `?as=<id>` or the builder), no API is called, nothing
+  is sent, and a "Previewing as …" badge shows.

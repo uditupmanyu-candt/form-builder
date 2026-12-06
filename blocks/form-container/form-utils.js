@@ -4,7 +4,8 @@
  *
  * Sheet cell formats (one entry per line):
  *   Options ............ `Label | Value`        (a line without `|` uses the text for both)
- *   Conditions ......... `element = value` or `element != value`; joined by Logical Operator
+ *   Conditions ......... `element = value`, `!=`, `>=`, `<`, `not …` (see conditions.js);
+ *                        joined by Logical Operator
  *   Prepopulated Map ... `pathFrom -> pathTo`
  *   Additional Payload Mapping / Post Body Map  `elementName = source:value`
  *                        (source: static | store | urlParam | hashUrlParam | date)
@@ -77,24 +78,8 @@ export function resolveSource(spec, data) {
   }
 }
 
-/** Conditions cell + Logical Operator → predicate over a value getter. */
-export function makeCondition(conditionsCell, operator) {
-  const clauses = lines(conditionsCell).map((l) => {
-    const m = l.match(/^([\w.[\]-]+)\s*(!=|=)\s*(.*)$/);
-    return m ? { element: m[1], op: m[2], value: m[3].trim() } : null;
-  }).filter(Boolean);
-  if (!clauses.length) return null;
-  const any = /^(or|\|\|)$/i.test(text(operator));
-  return (valueOf) => {
-    const results = clauses.map(({ element, op, value }) => {
-      const actual = valueOf(element);
-      const hit = Array.isArray(actual) ? actual.map(String).includes(value)
-        : String(actual ?? '') === value;
-      return op === '=' ? hit : !hit;
-    });
-    return any ? results.some(Boolean) : results.every(Boolean);
-  };
-}
+/** Conditions cell + Logical Operator → predicate (the shared parser, see conditions.js). */
+export { makeCondition, conditionNames } from './conditions.js';
 
 /** Sheet text → nodes: blank line = new paragraph, [text](url) = link, **x** = bold. */
 export function richText(value) {
@@ -106,7 +91,8 @@ export function richText(value) {
       const link = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
       const bold = part.match(/^\*\*([^*]+)\*\*$/);
       const [, linkText, href] = link || [];
-      if (link && /^(https?:\/\/|\/)/.test(href)) {
+      // web, site and on-page (#wizard-start) links only: never javascript: or data:
+      if (link && /^(https?:\/\/|\/|#[\w-]+$)/.test(href)) {
         const a = document.createElement('a');
         a.href = href;
         a.textContent = linkText;

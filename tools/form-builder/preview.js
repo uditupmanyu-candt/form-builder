@@ -7,9 +7,16 @@
  * After rendering, each grid child is tagged with the builder's node key (the block places
  * children in `order` sequence, which the builder sends as `map`) so clicks select in the
  * builder and the selection is outlined here.
+ *
+ * Visitor data: the preview is ALWAYS a test persona ("Signed out" until the author picks one
+ * in "Preview as"). It never calls the profile API and never uses the author's own sign-in;
+ * the persona only comes from the builder page (same origin, our parent window).
  */
 import decorate from '../../blocks/form-container/form-container.js';
 import { loadCSS } from '../../scripts/aem.js';
+import { usePreviewPersona } from '../../scripts/visitor/visitor.js';
+
+usePreviewPersona('signed-out');
 
 const ORIGIN = window.location.origin;
 const cssReady = loadCSS('/blocks/form-container/form-container.css');
@@ -18,6 +25,16 @@ const post = (msg) => window.parent.postMessage(msg, ORIGIN);
 let renderId = 0;
 let liveUrl = '';
 let selected = '';
+let lastRender = null; // re-rendered when the persona changes
+
+/** The wizards in the preview (wizard.js API on each form), and where they are. */
+const wizards = () => [...document.querySelectorAll('main .form-container.block form')]
+  .flatMap((f) => f.fcWizards || []);
+let stepsTimer;
+function postSteps() {
+  clearTimeout(stepsTimer);
+  stepsTimer = setTimeout(() => post({ type: 'fb-steps', wizards: wizards().map((w) => w.info()) }), 50);
+}
 
 function markSelected() {
   document.querySelectorAll('.fb-selected').forEach((el) => el.classList.remove('fb-selected'));
@@ -38,7 +55,19 @@ function tag(block, map) {
   });
 }
 
-async function render({ workbook, map, selected: sel }) {
+/** Selecting a field that sits in another step shows that step. */
+function showSelectedStep() {
+  const el = document.querySelector('.fb-selected');
+  if (!el) return;
+  const step = el.closest('.fc-wizard-step') || (el.classList.contains('fc-wizard-step') ? el : null);
+  if (!step) return;
+  wizards().forEach((w) => w.showStep(el));
+  postSteps();
+}
+
+async function render(msg) {
+  const { workbook, map, selected: sel } = msg;
+  lastRender = msg;
   renderId += 1;
   const id = renderId;
   selected = sel || '';
@@ -72,7 +101,9 @@ async function render({ workbook, map, selected: sel }) {
   if (liveUrl) URL.revokeObjectURL(liveUrl);
   liveUrl = url;
   markSelected();
+  showSelectedStep();
   post({ type: 'fb-rendered' });
+  postSteps();
 }
 
 window.addEventListener('message', (e) => {
@@ -82,10 +113,24 @@ window.addEventListener('message', (e) => {
   if (msg.type === 'fb-select') {
     selected = msg.key || '';
     markSelected();
+    showSelectedStep();
     if (msg.scroll) document.querySelector('.fb-selected')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
   if (msg.type === 'fb-show-hidden') document.body.classList.toggle('fb-show-hidden', !!msg.on);
+  if (msg.type === 'fb-goto-step') {
+    wizards().find((w) => w.info().id === msg.wizard)?.goTo(msg.index);
+    postSteps();
+  }
+  if (msg.type === 'fb-show-all-steps') document.body.classList.toggle('fb-show-all-steps', !!msg.on);
+  if (msg.type === 'fb-persona') {
+    usePreviewPersona(typeof msg.name === 'string' ? msg.name : '');
+    if (lastRender) render(lastRender);
+  }
 });
+
+// Back / Next / answers in the preview move the wizard: keep the builder's switcher in step
+document.addEventListener('input', postSteps);
+document.addEventListener('click', postSteps);
 
 // clicking anything in the form selects it in the builder; links never navigate the preview
 document.addEventListener('click', (e) => {

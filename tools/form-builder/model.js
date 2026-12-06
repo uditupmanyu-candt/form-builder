@@ -10,7 +10,9 @@
  * No DOM code here, so it can be unit-tested in Node.
  */
 
-export const COMPONENT_TABS = ['form-text', 'form-dropdown', 'form-options', 'form-date', 'form-button'];
+export const COMPONENT_TABS = [
+  'form-text', 'form-dropdown', 'form-options', 'form-date', 'form-button', 'form-include',
+];
 export const TABS = ['form-container', ...COMPONENT_TABS, 'order'];
 export const ORDER_COLUMNS = ['Container', 'Component', 'ID', 'Desktop Cols', 'Tablet Cols', 'Mobile Cols'];
 export const BREAKPOINTS = [
@@ -439,6 +441,25 @@ export function sameContent(a, b) {
   return norm(a) === norm(b);
 }
 
+/** The top-level form rows (containers without a known Parent). */
+export function formRows(wb) {
+  const all = rows(wb, 'form-container').filter((r) => text(r.ID));
+  const ids = new Set(all.map((r) => text(r.ID)));
+  return all.filter((r) => !text(r.Parent) || !ids.has(text(r.Parent)));
+}
+
+/** The brand of a workbook: its first form's `Brand` cell ('' = no brand). */
+export const brandOf = (wb) => text(formRows(wb)[0]?.Brand).toLowerCase();
+
+/** Set the brand on every top-level form of a workbook (adds the Brand column if needed). */
+export function setBrand(wb, brand) {
+  const forms = formRows(wb);
+  if (!forms.length) return;
+  const all = rows(wb, 'form-container');
+  all.forEach((r) => { if (!('Brand' in r)) r.Brand = ''; }); // keep the tab rectangular
+  forms.forEach((r) => { r.Brand = text(brand).toLowerCase(); });
+}
+
 /**
  * A new workbook from a starter: the (first) form's ID and accessible name come from the form name,
  * and every reference to it (sections' Parent, order rows' Container) follows.
@@ -456,6 +477,11 @@ export function fromStarter(starter, name) {
   first.ID = id;
   // the form name is the form's accessible name; the starter keeps its own visible heading
   if (text(name)) first['Aria Label'] = text(name);
+  // new forms send back only their own fields (blank = everything loaded, for older forms)
+  if (!text(first['Send back'])) {
+    rows(wb, 'form-container').forEach((r) => { if (!('Send back' in r)) r['Send back'] = ''; });
+    first['Send back'] = 'form fields';
+  }
   rows(wb, 'form-container').forEach((r) => { if (text(r.Parent) === oldId) r.Parent = id; });
   rows(wb, 'order').forEach((o) => { if (text(o.Container) === oldId) o.Container = id; });
   return wb;

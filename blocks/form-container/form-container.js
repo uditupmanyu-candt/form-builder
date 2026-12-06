@@ -27,15 +27,115 @@
  *                   (1-12). Rows are placed in this order; a section not listed is appended to
  *                   its parent.
  *
- * Saving works like the source: the whole data object loaded for the form (prefill response,
- * remapped by Prepopulated Map) is sent with the edited field values merged in.
+ * Sub-forms: an `order` row with Component = form include places another form (or one of its
+ * sections) here — see include.js. They are expanded before anything else.
+ *
+ * Chained forms: `Next Form Page` + `Carry Answers` (all, or data names) on form A; form B
+ * reads them with `Get data from` = previous. Session only, read once (see CARRY_KEY).
+ *
+ * Saving: `Send back` on the form row picks what is sent —
+ *   (blank) / everything loaded .. the whole data object loaded for the form (prefill response,
+ *                                  remapped by Prepopulated Map) with the edited values merged in
+ *                                  (the source's behaviour; what existing forms rely on)
+ *   form fields ................... only this form's own fields (the default for new forms)
+ *   changed fields ................ only the fields the visitor changed
+ *
+ * Visitor data (scripts/visitor/visitor.js): rules can read `visitor.*` (visitor.isMember,
+ * visitor.age >= 18 …). Loaded only when a rule uses it (and on preview hosts, for personas).
+ * Visitor values are NEVER sent: not as a field, not through any payload setting.
+ * `When hidden for visitor` = `leave out` on a section or field: when its rule reads visitor
+ * values only, it is worked out once and a false result leaves it (and everything inside) out
+ * of the page entirely — not drawn, not prefilled, not checked, not sent. Rules that also read
+ * answers fall back to hide / show.
+ * Test personas (preview hosts only): no API is called and nothing is sent; a badge says so.
  */
 import {
-  fetchJson, getPath, isEmptyValue, isTrue, lines, makeCondition, parseArrowMap, parseEqualsMap,
-  resolveSource, richText, setPath, sheetRows, syncAria, text,
+  conditionNames, fetchJson, getPath, isEmptyValue, isTrue, lines, makeCondition, parseArrowMap,
+  parseEqualsMap, resolveSource, richText, setPath, sheetRows, syncAria, text,
 } from './form-utils.js';
+import { getToken, markSignedOut } from '../../scripts/visitor/auth.js';
+import { loadCSS } from '../../scripts/aem.js';
+import { brandFiles } from './brands/brands.js';
 
 const COMPONENTS = ['form-text', 'form-dropdown', 'form-options', 'form-date', 'form-button'];
+const RULE_TABS = ['form-container', ...COMPONENTS];
+const VISITOR = 'visitor.';
+const isVisitorName = (name) => text(name).startsWith(VISITOR);
+// a payload setting that reads or writes a visitor value (never sent: see "Visitor data" above)
+const mentionsVisitor = (value) => /(^|[\s=:,>-])visitor\./.test(String(value ?? ''));
+const LEAVE_OUT = /^leave[\s-]*out$/i;
+const previewHost = () => {
+  const { hostname } = window.location;
+  return hostname === 'localhost' || hostname.endsWith('.aem.page');
+};
+
+/**
+ * The form's brand (the `Brand` cell of its first form row): its CSS and optional hooks, loaded
+ * only for brands registered in brands/brands.js. Blank / unknown = the site's own look.
+ */
+async function loadBrand(workbook) {
+  const rows = sheetRows(workbook, 'form-container').filter((r) => text(r.ID));
+  const ids = new Set(rows.map((r) => text(r.ID)));
+  const first = rows.find((r) => !text(r.Parent) || !ids.has(text(r.Parent)));
+  const id = text(first?.Brand).toLowerCase();
+  const files = brandFiles(id);
+  if (!files) return { id: '', hooks: {} };
+  const [hooks] = await Promise.all([
+    files.js ? import(files.js).then((m) => m.default || {}).catch(() => ({})) : {},
+    loadCSS(files.css).catch(() => {}),
+  ]);
+  return { id, hooks };
+}
+
+/** Run a brand hook; a hook that throws is logged and skipped, never breaks the form. */
+function callHook(brand, name, ...args) {
+  const fn = brand.hooks?.[name];
+  if (typeof fn !== 'function') return undefined;
+  try {
+    return fn(...args);
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.warn(`form-container brand "${brand.id}": ${name} failed`, e);
+    return undefined;
+  }
+}
+
+/*
+ * Chained forms: form A (`Next Form Page`, `Carry Answers`) hands answers to form B
+ * (`Get data from` = previous) through the browser session ONLY — never the URL, never visitor
+ * values. Read once, then cleared; older than 30 minutes = ignored.
+ */
+const CARRY_KEY = 'fc-carry';
+const CARRY_MAX_AGE = 30 * 60 * 1000;
+
+function writeCarry(from, values) {
+  try {
+    sessionStorage.setItem(CARRY_KEY, JSON.stringify({ from, at: Date.now(), values }));
+  } catch { /* storage blocked: form B simply starts empty */ }
+}
+
+function takeCarry() {
+  try {
+    const entry = JSON.parse(sessionStorage.getItem(CARRY_KEY) || 'null');
+    sessionStorage.removeItem(CARRY_KEY);
+    if (!entry || Date.now() - entry.at > CARRY_MAX_AGE) return {};
+    return entry.values || {};
+  } catch {
+    return {};
+  }
+}
+
+/** fetch → { status, json } (json null when the body isn't JSON); network errors → status 0. */
+async function request(url, init) {
+  try {
+    const resp = await fetch(url, init);
+    if (resp.status === 401) markSignedOut();
+    const json = await resp.json().catch(() => null);
+    return { status: resp.status, ok: resp.ok, json };
+  } catch {
+    return { status: 0, ok: false, json: null };
+  }
+}
 const kindOf = (value) => text(value).replace(/[\s_]+/g, '-').toLowerCase();
 const clone = (obj) => JSON.parse(JSON.stringify(obj ?? {}));
 
@@ -60,6 +160,7 @@ function sectionEl(container) {
   const el = document.createElement(container.parent ? 'section' : 'div');
   el.className = container.parent ? 'fc-item fc-section' : 'fc-form-body';
   el.dataset.container = container.id;
+  if (text(row['Step Type'])) el.dataset.stepType = text(row['Step Type']).toLowerCase();
   if (text(row.Title)) {
     const level = /^h[2-6]$/i.test(text(row['Title Level'])) ? text(row['Title Level']).toLowerCase() : 'h2';
     const h = document.createElement(level);
@@ -88,18 +189,65 @@ export default async function decorate(block) {
   const source = link ? new URL(link.getAttribute('href'), window.location.href).href : '';
   block.textContent = '';
   if (!source) return;
-  const workbook = await fetchJson(source);
+  let workbook = await fetchJson(source);
   if (!workbook) return;
 
+  /* ---- sub-forms (form include): put their content in place first ---- */
+  if (sheetRows(workbook, 'order').some((o) => /^form[\s_-]*include$/i.test(text(o.Component)))) {
+    const { expandIncludes } = await import('./include.js');
+    workbook = await expandIncludes(workbook, {
+      source,
+      // relative to the form's sheet (the builder preview passes a blob: URL: use the page)
+      load: (path) => fetchJson(new URL(path, source.startsWith('blob:') ? window.location.href : source).href),
+      // eslint-disable-next-line no-console
+      warn: (message) => console.warn(`form-container: ${message}`),
+    });
+  }
+
+  /* ---- brand (look + optional hooks) ---- */
+  const brand = await loadBrand(workbook);
+  if (brand.id) block.classList.add(`fc-brand-${brand.id}`);
+
+  /* ---- visitor (only when a rule reads it, or a persona may be active) ---- */
+  const usesVisitor = RULE_TABS.some((t) => sheetRows(workbook, t)
+    .some((r) => conditionNames(r.Conditions).some(isVisitorName)));
+  let visitor = null;
+  let persona = null;
+  if (usesVisitor || previewHost()) {
+    const { getVisitor, visitorSource } = await import('../../scripts/visitor/visitor.js');
+    const provider = typeof brand.hooks.visitorFromProfile === 'function'
+      ? (profile) => brand.hooks.visitorFromProfile(profile) : undefined;
+    visitor = await getVisitor({ provider });
+    persona = (await visitorSource()).persona;
+  }
+  const hookCtx = Object.freeze({ brand: brand.id, visitor, persona: !!persona });
+  const visitorValue = (name) => visitor?.[name.slice(VISITOR.length)];
+  const visitorOnly = (row) => {
+    const names = conditionNames(row.Conditions);
+    return names.length > 0 && names.every(isVisitorName);
+  };
+  /** `leave out` + a visitor-only rule that is false for this visitor → not on the page at all. */
+  const leftOut = (row) => LEAVE_OUT.test(text(row['When hidden for visitor'])) && visitorOnly(row)
+    && !makeCondition(row.Conditions, row['Logical Operator'])(visitorValue);
+
   /* ---- containers ---- */
+  const containerRows = sheetRows(workbook, 'form-container').filter((row) => text(row.ID));
+  const removed = new Set(containerRows.filter(leftOut).map((row) => text(row.ID)));
+  for (let grew = true; grew;) { // everything inside a left-out section goes too
+    grew = false;
+    containerRows.forEach((row) => {
+      if (!removed.has(text(row.ID)) && removed.has(text(row.Parent))) {
+        removed.add(text(row.ID));
+        grew = true;
+      }
+    });
+  }
   const containers = new Map();
-  sheetRows(workbook, 'form-container').forEach((row) => {
+  containerRows.filter((row) => !removed.has(text(row.ID))).forEach((row) => {
     const id = text(row.ID);
-    if (id) {
-      containers.set(id, {
-        id, row, parent: text(row.Parent), children: [], placed: false, components: [],
-      });
-    }
+    containers.set(id, {
+      id, row, parent: text(row.Parent), children: [], placed: false, components: [],
+    });
   });
   containers.forEach((c) => containers.get(c.parent)?.children.push(c));
   const topOf = (c) => {
@@ -127,15 +275,14 @@ export default async function decorate(block) {
 
   /* ---- components, in order-tab sequence ---- */
   const tabs = Object.fromEntries(COMPONENTS.map((k) => [k, sheetRows(workbook, k)]));
-  const authToken = (c) => {
-    const key = inherited(c, 'Auth Token Key');
-    try { return key ? localStorage.getItem(key) : null; } catch { return null; }
-  };
+  // one token source (scripts/visitor/auth.js); a form's own Auth Token Key wins; none for personas
+  const authToken = (c) => (persona ? '' : getToken({ key: inherited(c, 'Auth Token Key') }));
   const ctxFor = (c) => ({
     fetchSheet: (url) => fetchJson(url),
-    fetchApi: (path) => {
+    fetchApi: async (path) => {
       const token = authToken(c);
-      return fetchJson(`${inherited(c, 'API Base')}${path}`, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
+      const r = await request(`${inherited(c, 'API Base')}${path}`, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
+      return r.ok ? r.json : null;
     },
   });
 
@@ -150,9 +297,26 @@ export default async function decorate(block) {
     }
     if (!COMPONENTS.includes(kind)) return null;
     const def = tabs[kind].find((r) => text(r.ID) === text(row.ID));
-    if (!def) return null;
+    if (!def || leftOut(def)) return null;
     const { default: create } = await import(`./components/${kind}.js`);
-    return { row, container, component: await create(def, ctxFor(container)) };
+    const component = await create(def, ctxFor(container));
+    // a brand check named in the `Validator` cell runs after the field's own checks
+    const check = brand.hooks.validators?.[text(def.Validator)];
+    if (typeof check === 'function' && typeof component.message === 'function') {
+      const own = component.message.bind(component);
+      component.message = function message() {
+        const msg = own();
+        if (msg || this.readonly || this.el.hidden) return msg;
+        try {
+          return String(check(this.getValue(), hookCtx) || '');
+        } catch (e) {
+          // eslint-disable-next-line no-console
+          console.warn(`form-container brand "${brand.id}": validator ${text(def.Validator)} failed`, e);
+          return '';
+        }
+      };
+    }
+    return { row, container, component };
   }));
   built.filter(Boolean).forEach(({
     row, container, section, component,
@@ -202,16 +366,35 @@ export default async function decorate(block) {
     let data = {};
     let signedIn = false;
     const endpoint = text(row['Data Pre-population Endpoint']);
-    if (/^api$/i.test(text(row['Get data from'])) && endpoint && token) {
+    const withoutVisitor = (entries) => entries.filter(({ key, value }) => !isVisitorName(key)
+      && !mentionsVisitor(value));
+    if (/^previous$/i.test(text(row['Get data from']))) {
+      // the answers form A carried over (session only, read once; no API involved)
+      Object.entries(takeCarry()).forEach(([name, value]) => {
+        if (!isVisitorName(name)) setPath(data, name, value);
+      });
+      signedIn = persona ? !!visitor?.signedIn : !!token;
+    } else if (persona) {
+      // a test persona: no API is called, the sample data (if any) stands in for the prefill
+      signedIn = !!visitor?.signedIn;
+      if (inherited(top, 'Preview Data')) {
+        const sample = await fetchJson(inherited(top, 'Preview Data'));
+        sheetRows(sample, 'data').forEach((r) => { if (text(r.key)) setPath(data, text(r.key), r.value); });
+      }
+    } else if (/^api$/i.test(text(row['Get data from'])) && endpoint && token) {
       signedIn = true;
       const method = text(row['Populate HTTP method']).toUpperCase() || 'GET';
       const body = {};
-      parseEqualsMap(row['Post Body Map']).forEach(({ key, value }) => setPath(body, key, resolveSource(value, {})));
-      data = await fetchJson(`${inherited(top, 'API Base')}${endpoint}`, {
+      withoutVisitor(parseEqualsMap(row['Post Body Map'])).forEach(({ key, value }) => setPath(body, key, resolveSource(value, {})));
+      const r = await request(`${inherited(top, 'API Base')}${endpoint}`, {
         method,
         headers: { Authorization: `Bearer ${token}`, ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
         ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
-      }) || {};
+      });
+      if (r.status === 401) { // the sign-in expired: signed out, not a blank form
+        signedIn = false;
+        notice.dataset.mode = notice.dataset.mode || 'signed-out';
+      } else data = (r.ok && r.json) || {};
     } else if (token) {
       signedIn = true;
     } else if (inherited(top, 'Preview Data')) {
@@ -231,7 +414,7 @@ export default async function decorate(block) {
       .forEach((path) => { if (getPath(data, path) == null) setPath(data, path, {}); });
 
     components.forEach((c) => {
-      if (!c.name) return;
+      if (!c.name || isVisitorName(c.name)) return;
       const value = getPath(data, c.name);
       c.setValue(value, { fromApi: true });
       if (c.lockIfFilled && !isEmptyValue(value)) {
@@ -240,8 +423,13 @@ export default async function decorate(block) {
       }
     });
 
+    // what was loaded, to tell which fields the visitor changed (Send back: changed fields)
+    const snapshot = (c) => JSON.stringify(c.getValue() ?? null);
+    let initial = new Map(components.map((c) => [c, snapshot(c)]));
+
     /* conditions (components and sections) */
     const valueOf = (name) => {
+      if (isVisitorName(name)) return visitorValue(name);
       const c = components.find((x) => x.name === name);
       return c ? c.getValue() : getPath(data, name);
     };
@@ -249,6 +437,7 @@ export default async function decorate(block) {
       .filter((c) => c !== top && topOf(c) === top)
       .map((c) => ({ c, test: makeCondition(c.row.Conditions, c.row['Logical Operator']) }))
       .filter((s) => s.test);
+    let wizards = []; // wizard sections of this form (wizard.js), refreshed with the rules
     const isHidden = (comp) => {
       let node = comp.section;
       while (node && node !== top) {
@@ -267,9 +456,23 @@ export default async function decorate(block) {
           ctrl.disabled = !!hidden || lockedChoice;
         });
       });
+      wizards.forEach((w) => w.refresh());
     };
+    const wizardContainers = [...containers.values()]
+      .filter((c) => topOf(c) === top && /^wizard$/i.test(text(c.row.Display)));
+    if (wizardContainers.length) {
+      const { default: createWizard } = await import('./wizard.js');
+      wizards = wizardContainers.map((c) => createWizard({
+        container: c,
+        components: top.components,
+        syncAria,
+        onStep: (info) => callHook(brand, 'onStep', info, hookCtx),
+      })).filter(Boolean);
+      form.fcWizards = wizards; // the builder preview drives them (step switcher)
+    }
     updateVisibility();
     components.forEach((c) => c.validate());
+    callHook(brand, 'onRender', form, hookCtx);
 
     /* submit availability: disabled until something changes, unless Submit Pristine Form */
     const pristineOk = isTrue(row['Submit Pristine Form']);
@@ -332,38 +535,80 @@ export default async function decorate(block) {
         return;
       }
       const submitEndpoint = text(row['Data Submission Endpoint']);
+      const nextPage = text(row['Next Form Page']);
+      /** Hand the chosen answers to the next form, then go there. */
+      const continueToNext = () => {
+        const carry = text(row['Carry Answers']);
+        if (carry) {
+          const wanted = /^all$/i.test(carry) ? null : new Set(carry.split(/[\s,]+/).filter(Boolean));
+          const values = {};
+          components.filter((c) => c.name && !isVisitorName(c.name) && !c.el.hidden
+            && (!wanted || wanted.has(c.name))).forEach((c) => { values[c.name] = c.getValue(); });
+          writeCarry(top.id, values);
+        }
+        window.location.href = nextPage;
+      };
+      if (nextPage && !submitEndpoint) { // a chain step without saving: just continue
+        continueToNext();
+        return;
+      }
+      if (persona) { // never send anything while previewing as a test persona
+        button?.setStatus(`Preview only: not sent (previewing as ${persona.label}).`);
+        return;
+      }
       if (!signedIn) {
         button?.setStatus(inherited(top, 'Sign-in Message') || 'Sign in to save your changes.');
         return;
       }
       if (!submitEndpoint) return;
 
-      let payload = clone(data);
-      components.filter((c) => c.name && !c.readonly && !c.el.hidden)
-        .forEach((c) => setPath(payload, c.name, c.getValue()));
-      data = clone(payload);
-      if (text(row['Submit Data Path'])) payload = getPath(payload, text(row['Submit Data Path']));
+      // visitor values are never sent, whatever the sheet says
+      const sendable = components.filter((c) => c.name && !isVisitorName(c.name)
+        && !c.readonly && !c.el.hidden);
+      const merged = clone(data);
+      sendable.forEach((c) => setPath(merged, c.name, c.getValue()));
+      const mode = text(row['Send back']).toLowerCase();
+      let payload;
+      if (/^form\s*fields$/.test(mode) || /^changed\s*fields$/.test(mode)) {
+        payload = {};
+        const changedOnly = /^changed/.test(mode);
+        sendable.filter((c) => !changedOnly || snapshot(c) !== initial.get(c))
+          .forEach((c) => setPath(payload, c.name, c.getValue()));
+      } else payload = clone(merged); // everything loaded (the source's behaviour)
+      data = merged;
+      const dataPath = text(row['Submit Data Path']);
+      if (dataPath && !isVisitorName(dataPath)) payload = getPath(payload, dataPath);
       if (text(row['Submit Data Name'])) payload = { [text(row['Submit Data Name'])]: payload };
-      parseEqualsMap(row['Additional Payload Mapping']).forEach(({ key, value }) => {
+      withoutVisitor(parseEqualsMap(row['Additional Payload Mapping'])).forEach(({ key, value }) => {
         const v = resolveSource(value, data);
         if (v !== undefined) setPath(payload, key, v);
       });
+      const changed = callHook(brand, 'beforeSubmit', clone(payload), hookCtx);
+      if (changed && typeof changed === 'object') payload = changed;
+      if (payload && typeof payload === 'object') delete payload.visitor; // never sent
 
       buttons.forEach((b) => { b.button.disabled = true; });
       try {
-        const resp = await fetch(`${inherited(top, 'API Base')}${submitEndpoint}`, {
+        const r = await request(`${inherited(top, 'API Base')}${submitEndpoint}`, {
           method: text(row['Submit HTTP method']).toUpperCase() || 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken(top)}` },
           body: JSON.stringify(payload),
         });
-        if (!resp.ok) {
-          const err = await resp.json().catch(() => ({}));
-          const mapped = parseEqualsMap(row['Error Map']).find(({ key }) => key === String(err?.errorCode));
+        if (r.status === 401) {
+          signedIn = false;
+          throw new Error(inherited(top, 'Sign-in Message') || 'Sign in to save your changes.');
+        }
+        callHook(brand, 'afterSubmit', { ok: r.ok, status: r.status, json: r.json }, hookCtx);
+        if (!r.ok) {
+          const mapped = parseEqualsMap(row['Error Map']).find(({ key }) => key === String(r.json?.errorCode));
           throw new Error(mapped?.value || '');
         }
+        initial = new Map(components.map((c) => [c, snapshot(c)]));
+        wizards.forEach((w) => w.done());
         dirty = false;
         button?.setStatus(button.successTitle || 'Saved');
-        if (text(row['Redirect URL'])) window.location.href = text(row['Redirect URL']);
+        if (nextPage) continueToNext();
+        else if (text(row['Redirect URL'])) window.location.href = text(row['Redirect URL']);
         else if (isTrue(row['Refresh Page After Submit'])) window.location.reload();
         else if (isTrue(row['Clear Form After Submit'])) {
           data = {};
@@ -377,8 +622,23 @@ export default async function decorate(block) {
     });
   }));
 
+  /* persona badge (preview hosts only) and "couldn't load your details" */
+  if (persona) {
+    const badge = document.createElement('p');
+    badge.className = 'fc-persona';
+    badge.setAttribute('role', 'status');
+    badge.textContent = `Previewing as: ${persona.label}. Nothing is sent.`;
+    block.prepend(badge);
+  } else if (visitor?.error && usesVisitor) {
+    const p = document.createElement('p');
+    p.className = 'fc-visitor-error';
+    p.setAttribute('role', 'status');
+    p.textContent = 'We couldn\'t load your details just now, so some parts of this form may be missing. Please try again later.';
+    block.prepend(p);
+  }
+
   /* signed-out / preview notice (once per block) */
-  if (notice.dataset.mode) {
+  if (notice.dataset.mode && !persona) {
     const top = tops[0];
     notice.hidden = false;
     const p = document.createElement('p');

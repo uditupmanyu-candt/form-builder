@@ -809,3 +809,93 @@ textarea {
   gap: 8px;
   justify-items: start;
 }
+
+/* folder / form browser (folder-picker.js) */
+.fb-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: baseline;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.fb-picker-list {
+  max-height: 320px;
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  list-style: none;
+  background: var(--fb-bg);
+  border: 1px solid var(--fb-line);
+  border-radius: var(--fb-radius);
+}
+
+.fb-picker-item {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 8px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.fb-picker-item:hover {
+  background: var(--fb-accent-soft);
+}
+
+.fb-picker-up {
+  color: var(--fb-muted);
+}
+
+.fb-input-browse {
+  display: flex;
+  gap: 8px;
+}
+
+.fb-dialog .fb-input-browse input,
+.fl-panel .fb-input-browse input {
+  flex: 1;
+}
+
+/* "Preview as" (test personas) */
+.fb-persona {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  margin-left: auto;
+}
+
+.fb-preview-bar .fb-persona select {
+  min-height: 28px;
+  font: inherit;
+}
+
+.fb-visitor-list {
+  margin: 0 0 8px;
+  padding-left: 18px;
+}
+
+/* wizard step switcher (preview bar) */
+.fb-steps {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.fb-steps[hidden] {
+  display: none;
+}
+
+.fb-preview-bar .fb-steps select {
+  min-height: 28px;
+  max-width: 220px;
+  font: inherit;
+}

@@ -10,11 +10,29 @@
  * To support a new block column: add it to `columns` and to a group.
  */
 
+import { conditionNames } from '../../blocks/form-container/conditions.js';
+
 const isNumber = (r) => /^number$/i.test(r.Constraint);
+const isWizard = (r) => /^wizard$/i.test(String(r.Display ?? '').trim());
+/** `when(row, info)`: info.parent = the row of the section around this one (if any). */
+const inWizard = (r, info) => !!info?.parent && isWizard(info.parent);
+const usesVisitor = (r) => conditionNames(r.Conditions).some((n) => n.startsWith('visitor.'));
 const isStatic = (r) => !r.Source || /^static$/i.test(r.Source);
 const on = (v) => /^(true|yes|1|on)$/i.test(String(v ?? '').trim());
 
 const RULE = { col: 'Conditions', label: 'Show when', input: 'rule' };
+const LEAVE_OUT = {
+  col: 'When hidden for visitor',
+  label: 'When the visitor doesn\'t match',
+  input: 'select',
+  options: [['', 'Hide it (it can still appear)'], ['leave out', 'Leave it out of the page']],
+  hint: 'Leave out: worked out once from visitor data, then not drawn, prefilled, checked or sent. Only for rules that read visitor values only.',
+  when: usesVisitor,
+};
+const SHOW_WHEN = [RULE, LEAVE_OUT];
+const VALIDATOR = {
+  col: 'Validator', label: 'Brand check', input: 'validator', hint: 'An extra check provided by the brand\'s code (runs after the checks above).',
+};
 const help = (col, label = 'Help (info icon)') => ({
   col, label, input: 'textarea', hint: 'Shown when the visitor clicks the ⓘ next to the label.',
 });
@@ -32,7 +50,7 @@ export const TYPES = {
   'form-container': {
     label: 'Section',
     labelCol: 'Title',
-    columns: ['ID', 'Parent', 'Title', 'Title Level', 'Description', 'Conditions', 'Logical Operator', 'Get data from', 'Populate HTTP method', 'Data Pre-population Endpoint', 'Submit HTTP method', 'Data Submission Endpoint', 'Redirect URL', 'Refresh Page After Submit', 'Clear Form After Submit', 'Post Body Map', 'Submit Data Path', 'Submit Data Name', 'Additional Payload Mapping', 'Init Array Elements', 'Submit Pristine Form', 'Error Map', 'Default Error Message', 'Prepopulated Map', 'API Base', 'Auth Token Key', 'Sign-in Message', 'Sign-in URL', 'Preview Data', 'Aria Label', 'Desktop Grid Columns', 'Tablet Grid Columns', 'Mobile Grid Columns'],
+    columns: ['ID', 'Parent', 'Title', 'Title Level', 'Description', 'Conditions', 'Logical Operator', 'When hidden for visitor', 'Get data from', 'Populate HTTP method', 'Data Pre-population Endpoint', 'Submit HTTP method', 'Data Submission Endpoint', 'Redirect URL', 'Refresh Page After Submit', 'Clear Form After Submit', 'Post Body Map', 'Submit Data Path', 'Submit Data Name', 'Send back', 'Next Form Page', 'Carry Answers', 'Additional Payload Mapping', 'Init Array Elements', 'Submit Pristine Form', 'Error Map', 'Default Error Message', 'Prepopulated Map', 'API Base', 'Auth Token Key', 'Sign-in Message', 'Sign-in URL', 'Preview Data', 'Aria Label', 'Brand', 'Display', 'Progress', 'Step Label', 'Back Label', 'Next Label', 'Step Error Message', 'Hide Next Until Answered', 'Remember Progress', 'Step Type', 'Desktop Grid Columns', 'Tablet Grid Columns', 'Mobile Grid Columns'],
     groups: [
       {
         title: 'Basics',
@@ -44,7 +62,47 @@ export const TYPES = {
           description,
         ],
       },
-      { title: 'Show when', fields: [RULE], sectionOnly: true },
+      {
+        title: 'Brand',
+        formOnly: true,
+        fields: [{
+          col: 'Brand', label: 'Brand', input: 'brand', hint: 'The look (and any brand checks) of this form. The site\'s settings list the brands.',
+        }],
+      },
+      {
+        title: 'Steps',
+        hint: 'A wizard shows the sections inside it one at a time, with Back and Next. Buttons placed in the wizard itself (not in a step) appear on the last step.',
+        fields: [
+          {
+            col: 'Display', label: 'Show the sections inside', input: 'select', options: [['', 'All at once'], ['wizard', 'One at a time (wizard)']],
+          },
+          {
+            col: 'Progress', label: 'Progress', input: 'select', options: [['counter', 'Counter (Step 2 of 4)'], ['dots', 'Dots'], ['bar', 'Bar'], ['none', 'None']], when: isWizard,
+          },
+          {
+            col: 'Step Label', label: 'Counter word', input: 'text', placeholder: 'Step', when: isWizard,
+          },
+          {
+            col: 'Back Label', label: 'Back button', input: 'text', placeholder: 'Back', when: isWizard,
+          },
+          {
+            col: 'Next Label', label: 'Next button', input: 'text', placeholder: 'Next', when: isWizard,
+          },
+          {
+            col: 'Step Error Message', label: 'Message when a step needs attention', input: 'text', when: isWizard,
+          },
+          {
+            col: 'Hide Next Until Answered', label: 'Show Next only once the step is answered', input: 'toggle', when: isWizard,
+          },
+          {
+            col: 'Remember Progress', label: 'Keep the step and answers after a reload (this browser session)', input: 'toggle', when: isWizard,
+          },
+          {
+            col: 'Step Type', label: 'This step is', input: 'select', options: [['', 'A step'], ['result', 'The closing screen (after saving)']], when: inWizard, hint: 'A closing screen isn\'t counted. A link to #wizard-start on it starts again.',
+          },
+        ],
+      },
+      { title: 'Show when', fields: SHOW_WHEN, sectionOnly: true },
       {
         title: 'Layout grid',
         hint: 'How many columns the fields inside are laid out on. Blank = same as the section around it (12 by default).',
@@ -65,7 +123,7 @@ export const TYPES = {
         formOnly: true,
         fields: [
           {
-            col: 'Get data from', label: 'Pre-fill from', input: 'select', options: [['none', 'Nothing'], ['api', 'API (signed-in visitor)']],
+            col: 'Get data from', label: 'Pre-fill from', input: 'select', options: [['none', 'Nothing'], ['api', 'API (signed-in visitor)'], ['previous', 'The previous form (chained forms)']],
           },
           {
             col: 'Populate HTTP method', label: 'Method', input: 'select', options: [['GET', 'GET'], ['POST', 'POST']], when: (r) => /^api$/i.test(r['Get data from']),
@@ -95,6 +153,13 @@ export const TYPES = {
             col: 'Data Submission Endpoint', label: 'Endpoint', input: 'text', placeholder: '/profile/me/account', hint: 'Blank = the form is never sent.',
           },
           { col: 'Submit Pristine Form', label: 'Allow saving without changes', input: 'toggle' },
+          {
+            col: 'Send back',
+            label: 'What is sent',
+            input: 'select',
+            options: [['', 'Everything loaded, with the changes (older forms)'], ['form fields', 'Only this form\'s fields'], ['changed fields', 'Only the fields the visitor changed']],
+            hint: 'New forms send only their own fields. "Everything loaded" also sends back pre-filled data the form doesn\'t show. Visitor data is never sent.',
+          },
           { col: 'Submit Data Path', label: 'Send only this part of the data', input: 'text' },
           { col: 'Submit Data Name', label: 'Wrap the data in', input: 'text' },
           {
@@ -111,6 +176,12 @@ export const TYPES = {
           },
           { col: 'Refresh Page After Submit', label: 'Reload the page', input: 'toggle' },
           { col: 'Clear Form After Submit', label: 'Clear the form', input: 'toggle' },
+          {
+            col: 'Next Form Page', label: 'Continue to the next form (page)', input: 'text', placeholder: '/forms/sign-up-step-2', hint: 'Chained forms: after saving (or straight away, when nothing is sent) the visitor goes to this page. Its form picks the answers up with Pre-fill from: The previous form.',
+          },
+          {
+            col: 'Carry Answers', label: 'Answers to take along', input: 'text', placeholder: 'all, or e.g. firstName, email', hint: 'Kept in this browser session only, read once by the next form. Visitor values are never carried.', when: (r) => !!String(r['Next Form Page'] ?? '').trim(),
+          },
         ],
       },
       {
@@ -156,7 +227,7 @@ export const TYPES = {
     typeLabel: (r) => ({
       email: 'Email', tel: 'Phone', phone: 'Phone', number: 'Number', zipcodeus: 'ZIP code', url: 'Web address', password: 'Password',
     }[String(r.Constraint || '').toLowerCase()] || 'Text'),
-    columns: ['ID', 'Constraint', 'Label', 'Name', 'Hide Label', 'Transform Input', 'Trim input', 'Help Message', 'Input Placeholder', 'Description', 'Autocomplete', 'Constraint Message', 'Make read only', 'Lock if API not empty', 'Required', 'Required Message', 'Min chars', 'Max chars', 'Min chars message', 'Max chars message', 'Min Value', 'Max Value', 'Conditions', 'Logical Operator'],
+    columns: ['ID', 'Constraint', 'Label', 'Name', 'Hide Label', 'Transform Input', 'Trim input', 'Help Message', 'Input Placeholder', 'Description', 'Autocomplete', 'Constraint Message', 'Make read only', 'Lock if API not empty', 'Required', 'Required Message', 'Validator', 'Min chars', 'Max chars', 'Min chars message', 'Max chars message', 'Min Value', 'Max Value', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
     groups: [
       {
         title: 'Basics',
@@ -169,7 +240,7 @@ export const TYPES = {
           { col: 'Hide Label', label: 'Hide the label (screen readers still read it)', input: 'toggle' },
         ],
       },
-      { title: 'Rules', fields: [...required, { col: 'Make read only', label: 'Read only', input: 'toggle' }, { col: 'Lock if API not empty', label: 'Lock once pre-filled', input: 'toggle' }] },
+      { title: 'Rules', fields: [...required, { col: 'Make read only', label: 'Read only', input: 'toggle' }, { col: 'Lock if API not empty', label: 'Lock once pre-filled', input: 'toggle' }, VALIDATOR] },
       {
         title: 'Validation',
         fields: [
@@ -213,7 +284,7 @@ export const TYPES = {
           },
         ],
       },
-      { title: 'Show when', fields: [RULE] },
+      { title: 'Show when', fields: SHOW_WHEN },
       {
         title: 'Data',
         open: false,
@@ -228,7 +299,7 @@ export const TYPES = {
     label: 'Dropdown',
     labelCol: 'Title',
     nameCol: 'Name',
-    columns: ['ID', 'Title', 'Name', 'Source', 'Datasource', 'Reference Endpoint', 'Options', 'Add empty option', 'Automatically set the first option if the response is null', 'Readonly', 'Required', 'Required Message', 'Help Message', 'Description', 'Conditions', 'Logical Operator'],
+    columns: ['ID', 'Title', 'Name', 'Source', 'Datasource', 'Reference Endpoint', 'Options', 'Add empty option', 'Automatically set the first option if the response is null', 'Readonly', 'Required', 'Required Message', 'Validator', 'Help Message', 'Description', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
     groups: [
       { title: 'Basics', fields: [{ col: 'Title', label: 'Label', input: 'text' }] },
       {
@@ -250,9 +321,9 @@ export const TYPES = {
           { col: 'Automatically set the first option if the response is null', label: 'Pick the first option when there is no value', input: 'toggle' },
         ],
       },
-      { title: 'Rules', fields: [...required, { col: 'Readonly', label: 'Read only', input: 'toggle' }] },
+      { title: 'Rules', fields: [...required, { col: 'Readonly', label: 'Read only', input: 'toggle' }, VALIDATOR] },
       { title: 'Help text', fields: [help('Help Message'), description] },
-      { title: 'Show when', fields: [RULE] },
+      { title: 'Show when', fields: SHOW_WHEN },
       {
         title: 'Data',
         open: false,
@@ -268,7 +339,7 @@ export const TYPES = {
     labelCol: 'Title',
     nameCol: 'Element name',
     typeLabel: (r) => (/checkbox/i.test(r.Type) ? 'Checkboxes' : 'Radio buttons'),
-    columns: ['ID', 'Element name', 'API Element Name', 'Type', 'Title', 'Description', 'Source', 'Reference Endpoint', 'Options', 'Required', 'Required Message', 'Collapsible on Mobile breakpoint', 'Conditions', 'Logical Operator'],
+    columns: ['ID', 'Element name', 'API Element Name', 'Type', 'Title', 'Description', 'Source', 'Reference Endpoint', 'Options', 'Required', 'Required Message', 'Validator', 'Collapsible on Mobile breakpoint', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
     groups: [
       {
         title: 'Basics',
@@ -295,8 +366,8 @@ export const TYPES = {
           { col: 'Collapsible on Mobile breakpoint', label: 'Fold the list on phones', input: 'toggle' },
         ],
       },
-      { title: 'Rules', fields: required },
-      { title: 'Show when', fields: [RULE] },
+      { title: 'Rules', fields: [...required, VALIDATOR] },
+      { title: 'Show when', fields: SHOW_WHEN },
       {
         title: 'Data',
         open: false,
@@ -314,7 +385,7 @@ export const TYPES = {
     label: 'Date',
     labelCol: 'Title',
     nameCol: 'Name',
-    columns: ['ID', 'Title', 'Name', 'Start Year', 'End Year', 'Month Label', 'Day Label', 'Year Label', 'Readonly', 'Lock if API not empty', 'Required', 'Required Message', 'Help Message', 'Description', 'Age Verification', 'Min Age', 'Max Age', 'Age Verification Message', 'Conditions', 'Logical Operator'],
+    columns: ['ID', 'Title', 'Name', 'Start Year', 'End Year', 'Month Label', 'Day Label', 'Year Label', 'Readonly', 'Lock if API not empty', 'Required', 'Required Message', 'Validator', 'Help Message', 'Description', 'Age Verification', 'Min Age', 'Max Age', 'Age Verification Message', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
     groups: [
       {
         title: 'Basics',
@@ -341,7 +412,7 @@ export const TYPES = {
       },
       {
         title: 'Rules',
-        fields: [...required, { col: 'Readonly', label: 'Read only', input: 'toggle' }, { col: 'Lock if API not empty', label: 'Lock once pre-filled', input: 'toggle' }],
+        fields: [...required, { col: 'Readonly', label: 'Read only', input: 'toggle' }, { col: 'Lock if API not empty', label: 'Lock once pre-filled', input: 'toggle' }, VALIDATOR],
       },
       {
         title: 'Age check',
@@ -359,7 +430,7 @@ export const TYPES = {
         ],
       },
       { title: 'Help text', fields: [help('Help Message'), description] },
-      { title: 'Show when', fields: [RULE] },
+      { title: 'Show when', fields: SHOW_WHEN },
       {
         title: 'Data',
         open: false,
@@ -370,12 +441,37 @@ export const TYPES = {
     ],
   },
 
+  'form-include': {
+    label: 'Sub-form',
+    labelCol: 'Title',
+    columns: ['ID', 'Source', 'Section', 'Title', 'Without Buttons', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
+    groups: [
+      {
+        title: 'Sub-form',
+        hint: 'Shows another form (or one section of it) here. Edit it in its own sheet: changes show everywhere it is used. Its data names stay the same.',
+        fields: [
+          {
+            col: 'Source', label: 'Form', input: 'include-source', placeholder: '/forms/shared/address',
+          },
+          {
+            col: 'Section', label: 'Only this section (ID)', input: 'text', placeholder: 'blank = the whole form',
+          },
+          {
+            col: 'Title', label: 'Heading', input: 'text', placeholder: 'blank = the sub-form\'s title; - = none',
+          },
+          { col: 'Without Buttons', label: 'Leave out its buttons', input: 'toggle' },
+        ],
+      },
+      { title: 'Show when', fields: SHOW_WHEN },
+    ],
+  },
+
   'form-button': {
     label: 'Button',
     labelCol: 'Title',
     nameCol: 'Name',
     typeLabel: (r) => (/^reset$/i.test(r.Type) ? 'Reset button' : 'Submit button'),
-    columns: ['ID', 'Title', 'Name', 'Type', 'Submit Title', 'Sticky', 'Analytics Link', 'Conditions', 'Logical Operator'],
+    columns: ['ID', 'Title', 'Name', 'Type', 'Submit Title', 'Sticky', 'Analytics Link', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
     groups: [
       {
         title: 'Basics',
@@ -390,7 +486,7 @@ export const TYPES = {
           { col: 'Sticky', label: 'Keep in view while scrolling', input: 'toggle' },
         ],
       },
-      { title: 'Show when', fields: [RULE] },
+      { title: 'Show when', fields: SHOW_WHEN },
       {
         title: 'Data',
         open: false,
@@ -432,6 +528,18 @@ export const ADD_MENU = [
   },
   { label: 'Button', kind: 'form-button', values: { Title: 'Submit', Type: 'submit' } },
   { label: 'Section', kind: 'form-container', values: { Title: 'New section', 'Title Level': 'h3' } },
+  {
+    label: 'Wizard (steps)',
+    kind: 'form-container',
+    values: {
+      Title: 'New wizard', 'Title Level': 'h3', Display: 'wizard', Progress: 'counter',
+    },
+    steps: ['Step 1', 'Step 2'],
+  },
+  {
+    label: 'Step', kind: 'form-container', values: { Title: 'New step', 'Title Level': 'h3' }, needsWizard: true,
+  },
+  { label: 'Sub-form (reuse a form)', kind: 'form-include', values: { Title: '', Source: '' } },
 ];
 
 export const isOn = on;

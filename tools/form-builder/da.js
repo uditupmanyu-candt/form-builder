@@ -5,6 +5,7 @@
  */
 import { rows, serialize, text } from './model.js';
 import { TYPES } from './schema.js';
+import { BUILT_IN_STARTERS, DEFAULT_FOLDER } from './config.js';
 
 const SDK_URL = 'https://da.live/nx/utils/sdk.js';
 const SOURCE = 'https://admin.da.live/source';
@@ -39,15 +40,11 @@ export async function contentBackend({ org, repo, token }) {
   return 'da';
 }
 
-/** Default folder for new forms (authors can change it). */
-export const FORMS_FOLDER = '/drafts/udit/form';
+/** Default folder for new forms (a site's config sheet can change it, see config.js). */
+export const FORMS_FOLDER = DEFAULT_FOLDER;
 
-export const STARTERS = [
-  { id: 'blank', label: 'Blank', description: 'An empty form. Add fields, sections and a button with + Add.' },
-  { id: 'contact', label: 'Contact', description: 'Name, email, topic, message; phone and call-back day when "Phone" is chosen.' },
-  { id: 'registration', label: 'Registration', description: 'Attendee details, in-person or virtual, travel, sessions, age check.' },
-  { id: 'survey', label: 'Survey', description: 'Rating with follow-up questions, plus newsletter preferences.' },
-];
+/** The built-in starters (a site's config sheet decides which ones authors see). */
+export const STARTERS = BUILT_IN_STARTERS;
 
 /** Columns per tab, so an emptied tab keeps its headings when saved. */
 export const TAB_COLUMNS = {
@@ -82,11 +79,27 @@ export function blankWorkbook() {
   return wb;
 }
 
+export function isFormWorkbook(json) {
+  return Object.keys(json || {}).some((k) => k.replace(/[\s_]+/g, '-').toLowerCase() === 'form-container');
+}
+
 export async function loadStarter(id) {
   if (id === 'blank') return blankWorkbook();
   const resp = await fetch(`/tools/form-builder/starters/${id}.json`);
   if (!resp.ok) throw new Error(`Could not load the ${id} starter.`);
   return resp.json();
+}
+
+/**
+ * The workbook a preset starts from: a built-in starter (`starter:<id>`) or any form in
+ * content (`/forms/presets/x`), read with `getSheet` (the builder's reader).
+ */
+export async function loadPreset(preset, getSheet) {
+  const starter = String(preset?.source || '').match(/^starter:([a-z0-9-]+)$/i);
+  if (starter) return loadStarter(starter[1].toLowerCase());
+  const json = await getSheet(preset.source);
+  if (!isFormWorkbook(json)) throw new Error(`The preset "${preset.label}" (${preset.source}.json) is not a form.`);
+  return json;
 }
 
 /** Connect to Document Authoring (inside its app/library iframe). */
@@ -120,10 +133,6 @@ export function normalisePath(input) {
 
 /** A safe file name from a form name: "Coach sign-up!" → "coach-sign-up". */
 export const fileName = (name) => text(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-
-export function isFormWorkbook(json) {
-  return Object.keys(json || {}).some((k) => k.replace(/[\s_]+/g, '-').toLowerCase() === 'form-container');
-}
 
 /** The branch this code is served from: feature-form-poc--site--org.aem.page → feature-form-poc. */
 export function codeRef() {

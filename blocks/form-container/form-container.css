@@ -1,7 +1,8 @@
 /* form-container — shared frame for all form components (components/*.css hold the rest) */
 
 /* All values the block and its components need are defined here, mapped to this site's
-   dark theme (styles/styles.css). Nothing relies on tokens from other blocks: the `form`
+   dark theme (styles/styles.css). A brand (brands/<id>/<id>.css) restyles a form by
+   setting these tokens on `.form-container .fc-brand-<id>`. Nothing relies on tokens from other blocks: the `form`
    block's CSS redefines --border-color on :root and styles `main .form-container`
    (its own section class), so neither may leak in. */
 .form-container {
@@ -31,14 +32,19 @@
   --fc-error: #ff7a66;
   --fc-radius: 4px;
   --fc-gap: var(--gap-lg);
+  --fc-control-height: 52px;
+  --fc-control-padding: 12px 16px;
+  --fc-font-family: inherit;
 
+  font-family: var(--fc-font-family);
   color: var(--fc-fg);
 }
 
 /* the `form` block's CSS paints `main .form-container` white (meant for its section) */
 main .form-container.block {
-  padding: 0;
-  background-color: transparent;
+  padding: var(--fc-block-padding, 0);
+  background-color: var(--fc-block-bg, transparent);
+  border-radius: var(--fc-block-radius, 0);
 }
 
 .form-container .fc-form + .fc-form {
@@ -162,8 +168,8 @@ main .form-container.block {
 .form-container .fc-item select {
   box-sizing: border-box;
   width: 100%;
-  min-height: 52px;
-  padding: 12px 16px;
+  min-height: var(--fc-control-height);
+  padding: var(--fc-control-padding);
   font: inherit;
   color: var(--fc-fg);
   background: var(--fc-field-bg);
@@ -237,6 +243,143 @@ main .form-container.block {
 .form-container .fc-signin {
   font-weight: 700;
   color: var(--fc-accent);
+}
+
+/* test persona (preview hosts only) and "couldn't load your details" (visitor data) */
+.form-container .fc-persona,
+.form-container .fc-visitor-error {
+  margin: 0 0 var(--gap-lg);
+  padding: var(--gap-sm) var(--gap-md);
+  font-size: var(--body-font-size-xs);
+  border-radius: var(--fc-radius);
+}
+
+.form-container .fc-persona {
+  color: #000;
+  background: #fff4cc;
+  border: 1px dashed #8a6d00;
+}
+
+.form-container .fc-visitor-error {
+  background: var(--fc-option-bg);
+  border-left: 4px solid var(--fc-accent);
+}
+
+/* wizard (wizard.js): one step at a time; `hidden` stays reserved for "Show when" rules */
+.form-container .fc-step-inactive,
+.form-container .fc-wizard-wait {
+  display: none;
+}
+
+.form-container .fc-wizard-progress {
+  margin-bottom: var(--gap-lg);
+}
+
+.form-container .fc-wizard-counter {
+  margin: 0;
+  font-size: var(--body-font-size-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fc-muted);
+}
+
+.form-container .fc-wizard-dots {
+  display: flex;
+  gap: var(--gap-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.form-container .fc-wizard-dots li {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--fc-accent);
+  border-radius: 50%;
+}
+
+.form-container .fc-wizard-dots li.is-done,
+.form-container .fc-wizard-dots li.is-current {
+  background: var(--fc-accent);
+}
+
+.form-container .fc-wizard-dots li.is-current {
+  width: 24px;
+  border-radius: 5px;
+}
+
+.form-container .fc-wizard-bar {
+  height: 6px;
+  margin-top: var(--gap-sm);
+  background: var(--fc-option-bg);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.form-container .fc-wizard-bar::after {
+  content: "";
+  display: block;
+  width: var(--fc-progress, 0);
+  height: 100%;
+  background: var(--fc-accent);
+  transition: width var(--transition-fast);
+}
+
+.form-container .fc-wizard-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-md);
+  align-items: center;
+  margin-top: var(--gap-xl);
+}
+
+.form-container .fc-wizard-nav[hidden] {
+  display: none;
+}
+
+.form-container .fc-wizard-button {
+  min-height: 48px;
+  padding: var(--button-padding);
+  font-family: var(--button-font-family);
+  font-size: var(--button-font-size);
+  text-transform: uppercase;
+  border: 2px solid var(--fc-accent);
+  border-radius: var(--button-border-radius);
+  cursor: pointer;
+}
+
+.form-container .fc-wizard-next {
+  color: var(--fc-on-accent);
+  background: var(--fc-accent);
+}
+
+.form-container .fc-wizard-back {
+  color: var(--fc-fg);
+  background: transparent;
+}
+
+.form-container .fc-wizard-button[hidden] {
+  display: none;
+}
+
+.form-container .fc-wizard-button:focus-visible,
+.form-container .fc-wizard-step > .fc-title:focus-visible {
+  outline: 2px solid var(--fc-accent);
+  outline-offset: 2px;
+}
+
+.form-container .fc-wizard-step > .fc-title:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.form-container .fc-step-error {
+  margin: var(--gap-md) 0 0;
+  color: var(--fc-error);
+}
+
+.form-container .fc-step-error:empty {
+  display: none;
 }
 
 @media (width >= 768px) {

@@ -37,3 +37,14 @@ main [data-fb-key].fb-selected {
   font-size: 13px;
   color: #c4c4c4;
 }
+
+/* "Show all steps": every wizard step at once, each marked */
+body.fb-show-all-steps .form-container .fc-step-inactive {
+  display: block;
+  opacity: 0.55;
+}
+
+body.fb-show-all-steps .form-container .fc-wizard-step {
+  outline: 1px dashed currentcolor;
+  outline-offset: 8px;
+}

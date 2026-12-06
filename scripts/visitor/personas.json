@@ -1,0 +1,150 @@
+{
+  "_comment": "Test personas for forms and pages (fake /profile/lightweight responses). Used ONLY on localhost and *.aem.page with ?as=<id> (?as=off clears it), or by the Form Builder preview. Never active on *.aem.live or production.",
+  "personas": {
+    "signed-out": {
+      "label": "Signed out",
+      "profile": null
+    },
+    "no-membership": {
+      "label": "Signed in, no membership",
+      "profile": {
+        "dateOfBirth": "1990-11-27",
+        "safePlayStatus": "NOTSTARTED",
+        "membership": {}
+      }
+    },
+    "approved-no-membership": {
+      "label": "Safe Play approved, no membership",
+      "profile": {
+        "dateOfBirth": "1990-11-27",
+        "safePlayStatus": "APPROVED",
+        "membership": {}
+      }
+    },
+    "baseline": {
+      "label": "Baseline member",
+      "profile": {
+        "dateOfBirth": "1990-11-27",
+        "safePlayStatus": "NOTSTARTED",
+        "coachType": "PARENT_GUARDIAN_COACH",
+        "membership": {
+          "status": "ACTIVE",
+          "packageCode": "BASELINE"
+        }
+      }
+    },
+    "rally": {
+      "label": "Rally member",
+      "profile": {
+        "dateOfBirth": "1990-11-27",
+        "safePlayStatus": "APPROVED",
+        "coachType": "VOLUNTEER_OR_EMERGING_COACH",
+        "membership": {
+          "status": "ACTIVE",
+          "packageCode": "RALLY"
+        }
+      }
+    },
+    "pro": {
+      "label": "Pro member",
+      "profile": {
+        "dateOfBirth": "1990-11-27",
+        "safePlayStatus": "APPROVED",
+        "coachType": "PT_PROF_COACH",
+        "membership": {
+          "status": "ACTIVE",
+          "packageCode": "PRO"
+        }
+      }
+    },
+    "pro-plus": {
+      "label": "Pro Plus member",
+      "profile": {
+        "dateOfBirth": "1990-11-27",
+        "safePlayStatus": "APPROVED",
+        "coachType": "FT_PROF_COACH",
+        "membership": {
+          "status": "ACTIVE",
+          "packageCode": "PRO_PLUS"
+        }
+      }
+    },
+    "pending-expiration": {
+      "label": "Pro member, cancelled (active until it ends)",
+      "profile": {
+        "dateOfBirth": "1990-11-27",
+        "safePlayStatus": "APPROVED",
+        "coachType": "COLLEGE_COACH",
+        "membership": {
+          "status": "CANCELED/PENDING_EXPIRATION",
+          "packageCode": "PRO"
+        }
+      }
+    },
+    "lapsed": {
+      "label": "Lapsed member (expired)",
+      "profile": {
+        "dateOfBirth": "1990-11-27",
+        "safePlayStatus": "APPROVED",
+        "membership": {
+          "status": "LAPSED",
+          "packageCode": "PRO"
+        }
+      }
+    },
+    "suspended": {
+      "label": "Suspended member (Safe Play)",
+      "profile": {
+        "dateOfBirth": "1990-11-27",
+        "safePlayStatus": "EXPIRED",
+        "membership": {
+          "status": "SUSPENDED",
+          "packageCode": "RALLY"
+        }
+      }
+    },
+    "inactive": {
+      "label": "Inactive membership",
+      "profile": {
+        "dateOfBirth": "1990-11-27",
+        "safePlayStatus": "NOTSTARTED",
+        "membership": {
+          "status": "INACTIVE",
+          "packageCode": "BASELINE"
+        }
+      }
+    },
+    "canceled": {
+      "label": "Cancelled membership",
+      "profile": {
+        "dateOfBirth": "1990-11-27",
+        "safePlayStatus": "NOTSTARTED",
+        "membership": {
+          "status": "CANCELED",
+          "packageCode": "RALLY"
+        }
+      }
+    },
+    "under-18": {
+      "label": "Under 18, no membership",
+      "profile": {
+        "dateOfBirth": "2011-05-01",
+        "safePlayStatus": "NOTSTARTED",
+        "membership": {}
+      }
+    },
+    "school-partner": {
+      "label": "Pro member, school partner",
+      "profile": {
+        "dateOfBirth": "1990-11-27",
+        "safePlayStatus": "APPROVED",
+        "coachType": "SCHOOL_COACH",
+        "isSchoolPartner": true,
+        "membership": {
+          "status": "ACTIVE",
+          "packageCode": "PRO"
+        }
+      }
+    }
+  }
+}

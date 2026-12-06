@@ -20,8 +20,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--gap-md);
-  min-height: 52px;
-  padding: 12px 16px;
+  min-height: var(--fc-control-height);
+  padding: var(--fc-control-padding);
   background: var(--fc-option-bg);
   border: 1px solid transparent;
   border-radius: var(--fc-radius);

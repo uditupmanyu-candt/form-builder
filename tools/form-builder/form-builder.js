@@ -14,18 +14,29 @@ import {
   ADD_MENU, TYPES, isOn,
 } from './schema.js';
 import {
-  BREAKPOINTS, addNode, buildTree, columnsOf, camelCase, duplicateNode, fromStarter, gridColumns,
-  keyOf, moveNode, nudgeNode, removeNode, renderMap, sameContent, serialize, text,
+  BREAKPOINTS, addNode, brandOf, buildTree, columnsOf, camelCase, duplicateNode, fromStarter,
+  gridColumns, keyOf, moveNode, nudgeNode, removeNode, renderMap, sameContent, serialize, setBrand,
+  text,
 } from './model.js';
 import {
-  checkRules, dataName, dependents, descendants, formOf, operatorsFor, parseRule, removeReferences,
-  renameField, renameValue, ruleFields, summarise, writeRule,
+  checkRules, dataName, dependents, descendants, formOf, isVisitorName, operatorsFor, parseRule,
+  removeReferences, renameField, renameValue, ruleFields, summarise, visitorFields, visitorNamesIn,
+  writeRule,
 } from './rules.js';
+import { loadPersonas } from '../../scripts/visitor/visitor.js';
+import { BRANDS, brandFiles } from '../../blocks/form-container/brands/brands.js';
+import { NUMBER_OPS } from '../../blocks/form-container/conditions.js';
 import { normaliseOptions } from '../../blocks/form-container/form-utils.js';
 import {
-  FORMS_FOLDER, STARTERS, client, connect, fileName, isFormWorkbook, loadStarter,
+  client, connect, fileName, isFormWorkbook, loadPreset, loadStarter,
   normalisePath, sheetDependencies,
 } from './da.js';
+import {
+  CONFIG_PATH, defaultBrand, defaultConfig, loadConfig, parseConfig, presetsFor, startFolder,
+  upsertPresetRow,
+} from './config.js';
+import { pickFolder, pickForms } from './folder-picker.js';
+import { inlineInclude, sameForm } from '../../blocks/form-container/include.js';
 
 const DEVICES = { Desktop: 1280, Tablet: 768, Mobile: 375 };
 const RECENT_KEY = 'form-builder:recent';
@@ -50,6 +61,11 @@ const state = {
   showHidden: false,
   saving: false,
   problems: [], // rule checker results: [{ key, level, message }]
+  config: defaultConfig(), // the site's brands, presets and settings (config.js)
+  showAllSteps: false, // preview: every wizard step at once
+  persona: 'signed-out', // "Preview as": the test persona the preview shows (never a real sign-in)
+  personas: {}, // scripts/visitor/personas.json
+  brand: { id: '', validators: [], loading: false }, // the open form's brand and its checks
 };
 
 /* ------------------------------------------------------------------------------------ */
@@ -90,14 +106,16 @@ async function connectDA() {
   });
 }
 
+/** Any sheet (form, config, preset): from Document Authoring, else read-only from this site. */
+async function readSheet(path) {
+  if (state.mode === 'da') return state.da.getSheet(path);
+  const resp = await fetch(`${path}.json`, { cache: 'no-store' });
+  if (!resp.ok) throw new Error(resp.status === 404 ? 'No sheet at this path.' : `Could not load the sheet (${resp.status}).`);
+  return resp.json();
+}
+
 async function fetchSheet(path) {
-  let json;
-  if (state.mode === 'da') json = await state.da.getSheet(path);
-  else {
-    const resp = await fetch(`${path}.json`, { cache: 'no-store' });
-    if (!resp.ok) throw new Error(resp.status === 404 ? 'No sheet at this path.' : `Could not load the sheet (${resp.status}).`);
-    json = await resp.json();
-  }
+  const json = await readSheet(path);
   if (!isFormWorkbook(json)) throw new Error('This sheet has no form-container tab, so it is not a form.');
   return json;
 }
@@ -167,6 +185,74 @@ function loadSource(url) {
   }).catch(() => sourceOptions.set(url, []));
 }
 
+/** Load the open form's brand checks (validators) from its code, when the brand changes. */
+function refreshBrand() {
+  const id = state.wb ? brandOf(state.wb) : '';
+  if (id === state.brand.id && !state.brand.loading) return;
+  state.brand = { id, validators: [], loading: false };
+  const files = brandFiles(id);
+  if (!files?.js) return;
+  state.brand.loading = true;
+  import(files.js).then((m) => {
+    if (state.brand.id !== id) return;
+    state.brand = { id, validators: Object.keys(m.default?.validators || {}), loading: false };
+    runChecks();
+    renderOutline();
+    renderSettings();
+  }).catch(() => { state.brand.loading = false; });
+}
+
+/** Sub-forms: whether each Source is a readable form ('ok' | 'missing' | 'not-form' | null). */
+const includeStatus = new Map();
+function loadInclude(source) {
+  const path = normalisePath(source);
+  if (!text(source) || includeStatus.has(path)) return;
+  includeStatus.set(path, null);
+  readSheet(path)
+    .then((json) => includeStatus.set(path, isFormWorkbook(json) ? 'ok' : 'not-form'))
+    .catch(() => includeStatus.set(path, 'missing'))
+    .finally(() => { runChecks(); renderOutline(); renderNodeProblems(); });
+}
+
+function includeProblems() {
+  const problems = [];
+  state.tree.nodes.forEach((n) => {
+    if (n.kind !== 'form-include' || !n.row) return;
+    const source = text(n.row.Source);
+    if (!source) { problems.push({ key: n.key, level: 'error', message: 'Pick the form to show here.' }); return; }
+    if (state.path && sameForm(source, state.path)) {
+      problems.push({ key: n.key, level: 'error', message: 'A form can\'t include itself.' });
+      return;
+    }
+    loadInclude(source);
+    const st = includeStatus.get(normalisePath(source));
+    if (st === 'missing') problems.push({ key: n.key, level: 'error', message: `No form at ${normalisePath(source)}.json (or it isn't published to the preview yet).` });
+    if (st === 'not-form') problems.push({ key: n.key, level: 'error', message: `${normalisePath(source)}.json is a sheet, but not a form.` });
+  });
+  return problems;
+}
+
+/** Brand problems: unknown brand, a brand without code, a check the brand doesn't have. */
+function brandProblems() {
+  const problems = [];
+  const form = state.tree.forms[0];
+  const { id, validators, loading } = state.brand;
+  if (form && id) {
+    if (!brandFiles(id)) problems.push({ key: form.key, level: 'error', message: `There is no brand "${id}" in the code (blocks/form-container/brands): the form shows the site's own look.` });
+    else if (state.config.brands.length && !state.config.brands.some((b) => b.id === id)) {
+      problems.push({ key: form.key, level: 'warn', message: `The brand "${id}" is not in this site's settings, so authors can't pick it.` });
+    }
+  }
+  state.tree.nodes.forEach((n) => {
+    const check = text(n.row?.Validator);
+    if (!check || loading) return;
+    if (!validators.includes(check)) {
+      problems.push({ key: n.key, level: 'warn', message: id ? `The brand "${id}" has no check called "${check}": it is ignored.` : `"${check}" is a brand check, but this form has no brand: it is ignored.` });
+    }
+  });
+  return problems;
+}
+
 function runChecks() {
   if (!state.tree) { state.problems = []; return; }
   const sources = new Map();
@@ -177,7 +263,9 @@ function runChecks() {
     }
   });
   const optionsFor = (name) => sourceOptions.get(sources.get(name)) || null;
-  state.problems = checkRules(state.tree, { optionsFor });
+  state.problems = [
+    ...checkRules(state.tree, { optionsFor }), ...brandProblems(), ...includeProblems(),
+  ];
 }
 const problemsOf = (key) => state.problems.filter((p) => p.key === key);
 
@@ -192,6 +280,7 @@ function renderNodeProblems() {
 function changed({ settings = false } = {}) {
   if (statusLine.tone === 'ok') Object.assign(statusLine, { message: '', tone: 'info' }); // "Saved." no longer true
   state.tree = buildTree(state.wb);
+  refreshBrand();
   runChecks();
   if (!state.tree.nodes.has(state.selected)) state.selected = '';
   renderOutline();
@@ -253,11 +342,73 @@ function buildShell() {
       type: 'checkbox',
       checked: state.showHidden,
       onchange: (e) => { state.showHidden = e.target.checked; sendShowHidden(); },
-    }), 'Show hidden fields')),
+    }), 'Show hidden fields'), stepSwitcher(), personaPicker()),
     ui.stage,
   );
   app.append(ui.toolbar, ui.banner, h('div', { class: 'fb-panes' }, ui.outline, previewPane, ui.settings));
   new ResizeObserver(fitPreview).observe(ui.stage);
+}
+
+/** The wizard step switcher (◀ Step 2 of 4 ▶): filled from the preview's fb-steps message. */
+function stepSwitcher() {
+  ui.steps = h('span', {
+    class: 'fb-steps', hidden: true, role: 'group', 'aria-label': 'Wizard steps in the preview',
+  });
+  return ui.steps;
+}
+
+function renderSteps(wizards) {
+  const box = ui.steps;
+  box.textContent = '';
+  const w = (wizards || [])[0];
+  if (!w || !w.count) { box.hidden = true; return; }
+  box.hidden = false;
+  const go = (index) => ui.frame.contentWindow?.postMessage({ type: 'fb-goto-step', wizard: w.id, index }, window.location.origin);
+  const id = nextId('fb-step');
+  const options = w.titles.map((t, i) => [String(i), `Step ${i + 1} of ${w.count}${t ? `: ${t}` : ''}`]);
+  if (w.hasResult) options.push(['-1', 'Closing screen']);
+  box.append(
+    h('button', {
+      type: 'button', class: 'fb-icon', 'aria-label': 'Previous step', disabled: w.index <= 0, onclick: () => go(w.index - 1),
+    }, '◀'),
+    h('label', { htmlFor: id, class: 'fb-visually-hidden' }, 'Wizard step'),
+    h('select', { id, onchange: (e) => go(Number(e.target.value)) }, options.map(([v, l]) => h('option', { value: v, selected: Number(v) === w.index }, l))),
+    h('button', {
+      type: 'button', class: 'fb-icon', 'aria-label': 'Next step', disabled: w.index < 0 || w.index >= w.count - 1, onclick: () => go(w.index + 1),
+    }, '▶'),
+    h('label', { class: 'fb-check' }, h('input', {
+      type: 'checkbox',
+      checked: state.showAllSteps,
+      onchange: (e) => {
+        state.showAllSteps = e.target.checked;
+        ui.frame.contentWindow?.postMessage({ type: 'fb-show-all-steps', on: state.showAllSteps }, window.location.origin);
+      },
+    }), 'Show all steps'),
+  );
+}
+
+/** "Preview as": which test persona the preview shows (visitor.* rules, leave out, steps). */
+function personaPicker() {
+  const id = nextId('fb-persona');
+  ui.persona = h('select', {
+    id,
+    onchange: (e) => { state.persona = e.target.value; sendPersona(); },
+  });
+  fillPersonas();
+  return h('span', { class: 'fb-persona' }, h('label', { htmlFor: id }, 'Preview as'), ui.persona);
+}
+
+function fillPersonas() {
+  if (!ui?.persona) return;
+  const entries = Object.entries(state.personas);
+  ui.persona.textContent = '';
+  (entries.length ? entries : [['signed-out', { label: 'Signed out' }]]).forEach(([value, p]) => {
+    ui.persona.append(h('option', { value, selected: value === state.persona }, p.label));
+  });
+}
+
+function sendPersona() {
+  ui.frame.contentWindow?.postMessage({ type: 'fb-persona', name: state.persona }, window.location.origin);
 }
 
 function renderPreviewBar() {
@@ -315,6 +466,7 @@ function renderToolbar() {
       type: 'button', class: 'fb-path', onclick: openDialog, title: 'Open another form',
     }, state.path ? `${state.path}.json` : 'Open a form…'),
     state.isNew ? h('span', { class: 'fb-badge fb-new' }, 'New: not saved yet') : null,
+    state.brand.id ? h('span', { class: 'fb-badge', title: 'This form\'s brand' }, `Brand: ${state.config.brands.find((b) => b.id === state.brand.id)?.label || BRANDS[state.brand.id]?.label || state.brand.id}`) : null,
     h('span', { class: 'fb-dirty' }, state.wb && dirty && !state.isNew ? '● Unsaved changes' : ''),
     h('span', { class: 'fb-spacer' }),
     h('span', { class: 'fb-status', role: 'status' }),
@@ -333,6 +485,13 @@ function renderToolbar() {
         ? 'Preview the form, the sheets it uses and its page (nothing is published)'
         : 'Open the builder from Document Authoring to preview',
     }, 'Preview'),
+    h('button', {
+      type: 'button',
+      class: 'fb-button',
+      disabled: state.mode !== 'da' || !state.wb || state.saving,
+      onclick: presetDialog,
+      title: state.mode === 'da' ? 'Offer a copy of this form under "Start from"' : 'Open the builder from Document Authoring to save presets',
+    }, 'Save as preset'),
     h('button', {
       type: 'button',
       class: 'fb-button fb-primary',
@@ -361,6 +520,7 @@ function show(path, wb, { isNew = false } = {}) {
   else url.searchParams.set('form', path);
   window.history.replaceState(null, '', url);
   state.tree = buildTree(state.wb);
+  refreshBrand();
   runChecks();
   state.selected = state.tree.forms[0]?.key || '';
   ui.banner.hidden = true;
@@ -448,6 +608,27 @@ async function save(force = false) {
   return ok;
 }
 
+/** "Browse…" next to a folder input: opens the folder picker and writes the choice back. */
+function folderBrowseButton(input, onPicked = () => {}) {
+  const canBrowse = state.mode === 'da';
+  return h('button', {
+    type: 'button',
+    class: 'fb-button',
+    disabled: !canBrowse,
+    title: canBrowse ? 'Browse the site\'s folders' : 'Browsing works when the builder is opened from Document Authoring',
+    'aria-label': `Browse for a folder (now ${input.value || 'none'})`,
+    onclick: async (e) => {
+      const picked = await pickFolder({ start: normalisePath(input.value || '/'), list: (f) => state.da.list(f) });
+      if (picked) {
+        input.value = picked;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        onPicked(picked);
+      }
+      e.target.focus();
+    },
+  }, 'Browse…');
+}
+
 function dialogShell(title) {
   const id = nextId('fb-dlg');
   const dialog = h('dialog', { class: 'fb-dialog', 'aria-labelledby': id });
@@ -464,24 +645,43 @@ function newFormDialog({ keep = false } = {}) {
   const name = h('input', {
     type: 'text', id: 'fb-new-name', value: keepName, placeholder: 'e.g. Coach sign-up', required: true, 'aria-describedby': 'fb-new-file',
   });
+  const { config } = state;
+  let brand = keep ? brandOf(state.wb) : defaultBrand(config);
+  let folderTyped = keep && state.isNew;
   const folder = h('input', {
-    type: 'text', id: 'fb-new-folder', value: keep && state.isNew ? state.path.replace(/\/[^/]*$/, '') : FORMS_FOLDER,
+    type: 'text', id: 'fb-new-folder', value: folderTyped ? state.path.replace(/\/[^/]*$/, '') : startFolder(config, brand),
   });
   const file = h('p', { class: 'fb-hint', id: 'fb-new-file' });
   const message = h('p', { class: 'fb-hint fb-error', role: 'alert' });
   const target = () => `${normalisePath(folder.value)}/${fileName(name.value)}`;
   const update = () => { file.textContent = fileName(name.value) ? `Saved as ${target()}.json` : 'Type a name to see where it is saved.'; };
   name.addEventListener('input', update);
-  folder.addEventListener('input', update);
+  folder.addEventListener('input', () => { folderTyped = true; update(); });
   update();
-  const starters = h('fieldset', { class: 'fb-starters' }, h('legend', {}, 'Start from'), STARTERS.map((s, i) => h(
-    'label',
-    { class: 'fb-starter' },
-    h('input', {
-      type: 'radio', name: 'fb-starter', value: s.id, checked: i === 0,
-    }),
-    h('span', {}, h('strong', {}, s.label), h('span', { class: 'fb-hint' }, s.description)),
-  )));
+  const browseButton = folderBrowseButton(folder, update);
+  const starters = h('fieldset', { class: 'fb-starters' });
+  const drawStarters = () => {
+    const presets = presetsFor(config, brand);
+    starters.textContent = '';
+    starters.append(h('legend', {}, 'Start from'), ...presets.map((p, i) => h(
+      'label',
+      { class: 'fb-starter' },
+      h('input', {
+        type: 'radio', name: 'fb-starter', value: p.id, checked: i === 0,
+      }),
+      h('span', {}, h('strong', {}, p.label), h('span', { class: 'fb-hint' }, p.description || (p.source.startsWith('/') ? `Copy of ${p.source}` : ''))),
+    )));
+    if (!presets.length) starters.append(h('p', { class: 'fb-hint' }, 'This site has no presets for this brand: ask an admin to add one to the site settings.'));
+  };
+  drawStarters();
+  const brandPicker = config.brands.length ? h('select', {
+    id: 'fb-new-brand',
+    onchange: (e) => {
+      brand = e.target.value;
+      if (!folderTyped) { folder.value = startFolder(config, brand); update(); }
+      drawStarters();
+    },
+  }, h('option', { value: '', selected: !brand }, 'No brand (site styles)'), config.brands.map((b) => h('option', { value: b.id, selected: b.id === brand }, b.label))) : null;
   const create = async (e) => {
     e.preventDefault();
     message.textContent = '';
@@ -500,8 +700,11 @@ function newFormDialog({ keep = false } = {}) {
         save();
         return;
       }
-      const starterId = dialog.querySelector('input[name="fb-starter"]:checked')?.value || STARTERS[0].id;
-      const wb = fromStarter(await loadStarter(starterId), text(name.value));
+      const presets = presetsFor(config, brand);
+      const presetId = dialog.querySelector('input[name="fb-starter"]:checked')?.value;
+      const preset = presets.find((p) => p.id === presetId) || presets[0];
+      const wb = fromStarter(preset ? await loadPreset(preset, readSheet) : await loadStarter('blank'), text(name.value));
+      setBrand(wb, brand);
       show(path, wb, { isNew: true });
       status(state.mode === 'da' ? 'New form: press "Create form" to save it.' : READ_ONLY);
       close();
@@ -513,9 +716,13 @@ function newFormDialog({ keep = false } = {}) {
     'form',
     { onsubmit: create },
     h('div', { class: 'fb-field' }, h('label', { htmlFor: 'fb-new-name' }, 'Form name'), name, file),
-    h('div', { class: 'fb-field' }, h('label', { htmlFor: 'fb-new-folder' }, 'Folder'), folder),
+    brandPicker && !keep ? h('div', { class: 'fb-field' }, h('label', { htmlFor: 'fb-new-brand' }, 'Brand'), brandPicker) : null,
+    h('div', { class: 'fb-field' }, h('label', { htmlFor: 'fb-new-folder' }, 'Folder'), h('div', { class: 'fb-input-browse' }, folder, browseButton)),
     keep ? null : starters,
     message,
+    keep ? null : h('p', {}, h('button', {
+      type: 'button', class: 'fb-link', onclick: () => { close(); wizardFromFormsDialog(); },
+    }, 'Or combine existing forms into one wizard…')),
     h(
       'div',
       { class: 'fb-dialog-actions' },
@@ -526,6 +733,227 @@ function newFormDialog({ keep = false } = {}) {
   document.body.append(dialog);
   dialog.showModal();
   name.focus();
+}
+
+const SEND_COLUMNS = ['Submit HTTP method', 'Data Submission Endpoint', 'API Base', 'Auth Token Key',
+  'Sign-in Message', 'Sign-in URL'];
+
+/**
+ * New wizard from forms: each picked form becomes a step (a sub-form, so later edits to it show
+ * up in the wizard), their own buttons are left out, and one Finish button ends the wizard.
+ * The author picks which form's endpoint the wizard saves to.
+ */
+function wizardFromFormsDialog() {
+  const { dialog, close } = dialogShell('New wizard from forms');
+  const { config } = state;
+  const brand = defaultBrand(config);
+  const name = h('input', {
+    type: 'text', id: 'fb-wz-name', placeholder: 'e.g. Coach onboarding', required: true,
+  });
+  const folder = h('input', { type: 'text', id: 'fb-wz-folder', value: startFolder(config, brand) });
+  const message = h('p', { class: 'fb-hint fb-error', role: 'alert' });
+  const list = h('ol', { class: 'fb-wz-list' });
+  const sends = h('fieldset', { class: 'fb-field', hidden: true }, h('legend', {}, 'Save the answers to'));
+  const byPath = new Map(); // path → { title, row (form row) }
+  const paths = [];
+  const typed = h('input', { type: 'text', id: 'fb-wz-add', placeholder: '/forms/step-one' });
+
+  const drawSends = () => {
+    sends.querySelectorAll('label, p').forEach((el) => el.remove());
+    const options = paths.map((p) => ({ p, row: byPath.get(p)?.row }))
+      .filter(({ row }) => text(row?.['Data Submission Endpoint']));
+    sends.hidden = false;
+    sends.append(h('label', { class: 'fb-check' }, h('input', {
+      type: 'radio', name: 'fb-wz-send', value: '', checked: true,
+    }), 'Nowhere yet (set it up later in the form settings)'));
+    options.forEach(({ p, row }) => sends.append(h('label', { class: 'fb-check' }, h('input', {
+      type: 'radio', name: 'fb-wz-send', value: p,
+    }), `${byPath.get(p).title}: ${text(row['Submit HTTP method']) || 'POST'} ${text(row['API Base'])}${text(row['Data Submission Endpoint'])}`)));
+    if (!options.length && paths.length) sends.append(h('p', { class: 'fb-hint' }, 'None of these forms saves anywhere yet.'));
+  };
+  const draw = () => {
+    list.textContent = '';
+    if (!paths.length) list.append(h('li', { class: 'fb-hint' }, 'No forms yet: add two or more. Each one becomes a step.'));
+    paths.forEach((p, i) => {
+      const move = (d) => {
+        const j = i + d;
+        if (j < 0 || j >= paths.length) return;
+        [paths[i], paths[j]] = [paths[j], paths[i]];
+        draw();
+      };
+      list.append(h(
+        'li',
+        { class: 'fb-option' },
+        h('span', {}, h('strong', {}, `Step ${i + 1}: `), byPath.get(p)?.title || p, h('span', { class: 'fb-hint' }, ` ${p}`)),
+        h('button', {
+          type: 'button', class: 'fb-icon', 'aria-label': `Move ${p} up`, onclick: () => move(-1),
+        }, '↑'),
+        h('button', {
+          type: 'button', class: 'fb-icon', 'aria-label': `Move ${p} down`, onclick: () => move(1),
+        }, '↓'),
+        h('button', {
+          type: 'button', class: 'fb-icon', 'aria-label': `Remove ${p}`, onclick: () => { paths.splice(i, 1); draw(); },
+        }, '×'),
+      ));
+    });
+    drawSends();
+  };
+  const add = async (list2) => {
+    message.textContent = '';
+    await Promise.all(list2.map(async (raw) => {
+      const p = normalisePath(raw);
+      if (paths.includes(p)) return;
+      try {
+        const json = await fetchSheet(p);
+        const top = buildTree(json).forms[0];
+        byPath.set(p, { title: text(top?.row.Title) || text(top?.row['Aria Label']) || p.split('/').pop(), row: top?.row || {} });
+        paths.push(p);
+      } catch (e) {
+        message.textContent = `${p}: ${e.message}`;
+      }
+    }));
+    draw();
+  };
+  draw();
+  const browse = h('button', {
+    type: 'button',
+    class: 'fb-button',
+    disabled: state.mode !== 'da',
+    title: state.mode === 'da' ? 'Pick forms' : 'Browsing works when the builder is opened from Document Authoring',
+    onclick: async () => {
+      const picked = await pickForms({ start: normalisePath(folder.value || '/'), list: (f) => state.da.list(f), title: 'Choose the forms (each becomes a step)' });
+      if (picked) add(picked);
+    },
+  }, 'Add forms…');
+  const create = async (e) => {
+    e.preventDefault();
+    message.textContent = '';
+    if (!fileName(name.value)) { message.textContent = 'Give the wizard a name.'; name.focus(); return; }
+    if (paths.length < 2) { message.textContent = 'Add at least two forms.'; return; }
+    const path = `${normalisePath(folder.value)}/${fileName(name.value)}`;
+    try {
+      if (state.mode === 'da' && await state.da.exists(path)) { message.textContent = `${path}.json already exists.`; return; }
+      // eslint-disable-next-line no-alert
+      if (isDirty() && !window.confirm('Discard your unsaved changes?')) return;
+      const wb = fromStarter(await loadStarter('blank'), text(name.value));
+      setBrand(wb, brand);
+      const formRow = buildTree(wb).forms[0].row;
+      Object.assign(formRow, {
+        Title: text(name.value), Display: 'wizard', Progress: 'counter', 'Step Label': 'Step',
+      });
+      const sendFrom = dialog.querySelector('input[name="fb-wz-send"]:checked')?.value;
+      if (sendFrom) SEND_COLUMNS.forEach((c) => { formRow[c] = byPath.get(sendFrom).row[c] ?? ''; });
+      const formId = text(formRow.ID);
+      paths.forEach((p) => addNode(wb, 'form-include', formId, {
+        Title: byPath.get(p).title, Source: `${p}.json`, 'Without Buttons': 'true',
+      }, { columns: TYPES['form-include'].columns }));
+      addNode(wb, 'form-button', formId, { Title: 'Finish', Type: 'submit', 'Submit Title': 'Thank you' }, { columns: TYPES['form-button'].columns });
+      show(path, wb, { isNew: true });
+      status(state.mode === 'da' ? 'New wizard: press "Create form" to save it.' : READ_ONLY);
+      close();
+    } catch (err) {
+      message.textContent = err.message;
+    }
+  };
+  dialog.append(h(
+    'form',
+    { onsubmit: create },
+    h('div', { class: 'fb-field' }, h('label', { htmlFor: 'fb-wz-name' }, 'Wizard name'), name),
+    h('div', { class: 'fb-field' }, h('label', { htmlFor: 'fb-wz-folder' }, 'Folder'), h('div', { class: 'fb-input-browse' }, folder, folderBrowseButton(folder))),
+    h('h3', {}, 'Steps'),
+    list,
+    h('div', { class: 'fb-row' }, browse, h('label', { htmlFor: 'fb-wz-add', class: 'fb-visually-hidden' }, 'Add a form by path'), typed, h('button', {
+      type: 'button', class: 'fb-button', onclick: () => { if (text(typed.value)) { add([typed.value]); typed.value = ''; } },
+    }, 'Add')),
+    sends,
+    h('p', { class: 'fb-hint' }, 'Each form stays its own sheet: later changes to it show up in the wizard. Their own buttons are left out; the wizard ends with one Finish button.'),
+    message,
+    h('div', { class: 'fb-dialog-actions' }, h('button', { type: 'button', class: 'fb-button', onclick: close }, 'Cancel'), h('button', { type: 'submit', class: 'fb-button fb-primary' }, 'Create wizard')),
+  ));
+  document.body.append(dialog);
+  dialog.showModal();
+  name.focus();
+}
+
+/**
+ * Save as preset: copy the open form into the presets folder and add (or update) its row in the
+ * site settings sheet, so it shows under "Start from". Writes only when the author presses Save.
+ */
+function presetDialog() {
+  const { dialog, close } = dialogShell('Save as preset');
+  const { config } = state;
+  const formTitle = text(state.tree?.forms[0]?.row.Title) || text(state.tree?.forms[0]?.row['Aria Label']);
+  const label = h('input', {
+    type: 'text', id: 'fb-preset-label', value: formTitle, required: true, 'aria-describedby': 'fb-preset-file',
+  });
+  const description = h('input', { type: 'text', id: 'fb-preset-desc', placeholder: 'Shown under the name in "Start from"' });
+  const folder = h('input', {
+    type: 'text', id: 'fb-preset-folder', value: config.settings.presetsFolder || `${config.settings.defaultFolder}/presets`,
+  });
+  const file = h('p', { class: 'fb-hint', id: 'fb-preset-file' });
+  const message = h('p', { class: 'fb-hint fb-error', role: 'alert' });
+  const target = () => `${normalisePath(folder.value)}/${fileName(label.value)}`;
+  const update = () => { file.textContent = fileName(label.value) ? `Copy saved as ${target()}.json` : 'Give the preset a name.'; };
+  label.addEventListener('input', update);
+  folder.addEventListener('input', update);
+  update();
+  const existing = (id) => config.presets.find((p) => p.id === id);
+  const current = brandOf(state.wb);
+  const brandBoxes = config.brands.map((b) => h('label', { class: 'fb-check' }, h('input', {
+    type: 'checkbox', name: 'fb-preset-brand', value: b.id, checked: b.id === current,
+  }), b.label));
+  const run = h('button', { type: 'submit', class: 'fb-button fb-primary' }, 'Save preset');
+  const submit = async (e) => {
+    e.preventDefault();
+    message.textContent = '';
+    const id = fileName(label.value);
+    if (!id) { message.textContent = 'Give the preset a name.'; label.focus(); return; }
+    const path = target();
+    const same = existing(id);
+    // eslint-disable-next-line no-alert
+    if (same && !window.confirm(`A preset "${same.label}" already exists. Replace it?`)) return;
+    run.disabled = true;
+    run.textContent = 'Saving…';
+    try {
+      // eslint-disable-next-line no-alert
+      if (!same && await state.da.exists(path) && !window.confirm(`${path}.json already exists. Overwrite it with this form?`)) return;
+      await state.da.putSheet(path, state.wb);
+      let settings = {};
+      try { settings = await state.da.getSheet(CONFIG_PATH); } catch (err) { if (!/no sheet/i.test(err.message)) throw err; }
+      const brands = [...dialog.querySelectorAll('input[name="fb-preset-brand"]:checked')].map((b) => b.value);
+      const row = {
+        id,
+        label: text(label.value),
+        description: text(description.value),
+        source: path,
+        brands,
+        order: same?.order,
+      };
+      const saved = await state.da.putSheet(CONFIG_PATH, upsertPresetRow(settings, row));
+      state.config = parseConfig(saved);
+      status(`Saved the preset "${text(label.value)}": it is now under "Start from" in New form.`, 'ok');
+      close();
+    } catch (err) {
+      message.textContent = err.message;
+    } finally {
+      run.disabled = false;
+      run.textContent = 'Save preset';
+    }
+  };
+  dialog.append(h(
+    'form',
+    { onsubmit: submit },
+    h('p', { class: 'fb-hint' }, `Saves a copy of this form and lists it in the site settings (${CONFIG_PATH}.json), so authors can start new forms from it.`),
+    h('div', { class: 'fb-field' }, h('label', { htmlFor: 'fb-preset-label' }, 'Preset name'), label, file),
+    h('div', { class: 'fb-field' }, h('label', { htmlFor: 'fb-preset-desc' }, 'Description (optional)'), description),
+    h('div', { class: 'fb-field' }, h('label', { htmlFor: 'fb-preset-folder' }, 'Presets folder'), h('div', { class: 'fb-input-browse' }, folder, folderBrowseButton(folder, update))),
+    brandBoxes.length ? h('fieldset', { class: 'fb-field' }, h('legend', {}, 'Offer it for (none ticked = every brand)'), brandBoxes) : null,
+    message,
+    h('div', { class: 'fb-dialog-actions' }, h('button', { type: 'button', class: 'fb-button', onclick: close }, 'Cancel'), run),
+  ));
+  document.body.append(dialog);
+  dialog.showModal();
+  label.focus();
 }
 
 /**
@@ -597,6 +1025,7 @@ function previewDialog() {
     h('h3', {}, 'Sheets'),
     list,
     h('div', { class: 'fb-field' }, h('label', { htmlFor: 'fb-preview-page' }, 'Page with this form (optional)'), h('div', { class: 'fb-row' }, pageInput, pageResult)),
+    chainCheck(),
     h('p', { class: 'fb-hint' }, 'Previewing updates the preview site only. Nothing is published live.'),
     done,
     h(
@@ -611,13 +1040,30 @@ function previewDialog() {
   run.focus();
 }
 
+/** Chained forms: does the next form's page exist on the preview site, with a form on it? */
+function chainCheck() {
+  const next = text(state.tree?.forms[0]?.row['Next Form Page']);
+  if (!next) return null;
+  const line = h('p', { class: 'fb-hint', role: 'status' }, `Continues to ${next}: checking…`);
+  const page = normalisePath(next);
+  fetch(`${page}.plain.html`, { cache: 'no-store' })
+    .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+    .then((html) => {
+      line.textContent = /form-container/i.test(html)
+        ? `Continues to ${page}: the page has a form. ✓`
+        : `Continues to ${page}: that page has no form on it yet.`;
+    })
+    .catch(() => { line.textContent = `Continues to ${page}: that page isn't on the preview site yet.`; });
+  return line;
+}
+
 function openDialog() {
   const { dialog, close } = dialogShell('Open a form');
   const input = h('input', {
-    type: 'text', id: 'fb-open-path', placeholder: `${FORMS_FOLDER}/my-form`, value: state.isNew ? '' : state.path,
+    type: 'text', id: 'fb-open-path', placeholder: `${startFolder(state.config)}/my-form`, value: state.isNew ? '' : state.path,
   });
   const list = h('ul', { class: 'fb-file-list' });
-  const folder = h('input', { type: 'text', id: 'fb-open-folder', value: state.path ? state.path.replace(/\/[^/]*$/, '') || '/' : FORMS_FOLDER });
+  const folder = h('input', { type: 'text', id: 'fb-open-folder', value: state.path ? state.path.replace(/\/[^/]*$/, '') || '/' : startFolder(state.config) });
   const message = h('p', { class: 'fb-hint' });
   const open = async (path) => {
     if (isDirty() && !window.confirm('Discard your unsaved changes?')) return; // eslint-disable-line no-alert
@@ -644,7 +1090,7 @@ function openDialog() {
     recent.length ? h('div', {}, h('h3', {}, 'Recent'), h('ul', { class: 'fb-file-list' }, recent.map(fileItem))) : null,
     state.mode === 'da' ? h('div', {}, h('h3', {}, 'Browse'), h('form', {
       class: 'fb-row', onsubmit: (e) => { e.preventDefault(); browse(); },
-    }, h('label', { htmlFor: 'fb-open-folder', class: 'fb-visually-hidden' }, 'Folder'), folder, h('button', { type: 'submit', class: 'fb-button' }, 'List')), list) : h('p', { class: 'fb-hint' }, 'Browsing folders works when the builder is opened from Document Authoring.'),
+    }, h('label', { htmlFor: 'fb-open-folder', class: 'fb-visually-hidden' }, 'Folder'), folder, folderBrowseButton(folder, browse), h('button', { type: 'submit', class: 'fb-button' }, 'List')), list) : h('p', { class: 'fb-hint' }, 'Browsing folders works when the builder is opened from Document Authoring.'),
     h('div', { class: 'fb-dialog-actions' }, h('button', { type: 'button', class: 'fb-button', onclick: () => { close(); newFormDialog(); } }, '+ New form instead'), h('button', { type: 'button', class: 'fb-button', onclick: close }, 'Cancel')),
   );
   document.body.append(dialog);
@@ -656,16 +1102,30 @@ function openDialog() {
 /* outline                                                                              */
 /* ------------------------------------------------------------------------------------ */
 
+const isWizardRow = (row) => /^wizard$/i.test(text(row?.Display));
+/** "Step 2" for a section inside a wizard (closing screens: "Closing screen"). */
+function stepLabel(node) {
+  const parent = state.tree.nodes.get(keyOf('form-container', node.parentId));
+  const isStep = (c) => (c.kind === 'form-container' || c.kind === 'form-include') && c.type !== 'broken';
+  if (!parent || !isWizardRow(parent.row) || !isStep(node)) return '';
+  if (/^result$/i.test(text(node.row['Step Type']))) return 'Closing screen';
+  const steps = parent.children.filter((c) => isStep(c) && !/^result$/i.test(text(c.row['Step Type'])));
+  return `Step ${steps.indexOf(node) + 1}`;
+}
+
 const typeOf = (node) => {
-  if (node.type === 'form') return 'Form';
   if (node.type === 'broken') return 'Problem';
+  if (node.type === 'form') return isWizardRow(node.row) ? 'Wizard form' : 'Form';
+  if (node.kind === 'form-container') return stepLabel(node) || (isWizardRow(node.row) ? 'Wizard' : 'Section');
+  if (node.kind === 'form-include' && stepLabel(node)) return `${stepLabel(node)} (sub-form)`;
   const t = TYPES[node.kind];
   return t.typeLabel ? t.typeLabel(node.row) : t.label;
 };
 const labelOf = (node) => {
   if (node.type === 'broken') return node.id || '(no ID)';
   const t = TYPES[node.kind];
-  return text(node.row[t.labelCol]) || text(node.row[t.nameCol]) || text(node.row['Aria Label']) || node.id;
+  return text(node.row[t.labelCol]) || text(node.row[t.nameCol]) || text(node.row['Aria Label'])
+    || (node.kind === 'form-include' && text(node.row.Source).replace(/\.json$/i, '').split('/').pop()) || node.id;
 };
 const parentOf = (node) => state.tree.nodes.get(keyOf('form-container', node.parentId));
 
@@ -690,12 +1150,24 @@ function insertionPoint() {
 function addItem(item) {
   const { containerId, afterKey } = insertionPoint();
   if (!containerId) return;
+  const into = state.tree.nodes.get(keyOf('form-container', containerId));
+  if (item.needsWizard && !isWizardRow(into?.row)) {
+    status('Select a wizard (or a step in it) first: steps go inside a wizard.', 'error');
+    return;
+  }
   const values = { ...item.values };
   const type = TYPES[item.kind];
   if (type.nameCol) values[type.nameCol] = camelCase(values[type.labelCol]);
-  const key = edit(() => addNode(state.wb, item.kind, containerId, values, {
-    afterKey, columns: type.columns,
-  }));
+  const key = edit(() => {
+    const opts = { afterKey, columns: type.columns };
+    const added = addNode(state.wb, item.kind, containerId, values, opts);
+    // a new wizard comes with its first steps
+    const wizardId = added.split(':')[1];
+    (item.steps || []).forEach((title) => addNode(state.wb, 'form-container', wizardId, {
+      Title: title, 'Title Level': 'h3',
+    }, { columns: type.columns }));
+    return added;
+  });
   // make the new field's "Saved as" unique as well
   const node = state.tree.nodes.get(key);
   const col = TYPES[item.kind].nameCol;
@@ -758,6 +1230,7 @@ function nodeRow(node, depth) {
   }
   if (node.row && TYPES[node.kind] && /^(true|yes)$/i.test(text(node.row.Required))) flags.push(h('span', { class: 'fb-flag fb-req', title: 'Required' }, '*'));
   if (node.type === 'broken') flags.push(h('span', { class: 'fb-flag fb-warn', title: node.problem }, '⚠'));
+  if (node.kind === 'form-include') flags.push(h('span', { class: 'fb-flag', title: `Sub-form: ${text(node.row?.Source) || 'not chosen yet'}. Edit it in its own sheet.` }, '🔗'));
   if (node.implicit) flags.push(h('span', { class: 'fb-flag', title: 'Not listed in the order tab: shown at the end of its parent, full width.' }, '↧'));
   const movable = node.type !== 'form';
   const row = h(
@@ -954,6 +1427,54 @@ function control(row, f, node) {
       return wrap(h('input', {
         type: 'number', id, value, min: f.min, max: f.max, placeholder: f.placeholder, 'aria-describedby': described, oninput: onText,
       }));
+    case 'brand': {
+      const brands = state.config.brands.length
+        ? state.config.brands.map((b) => [b.id, b.label])
+        : Object.entries(BRANDS).map(([v, b]) => [v, b.label]);
+      const opts = [['', 'No brand (site styles)'], ...brands];
+      if (value && !opts.some(([v]) => v === value.toLowerCase())) opts.push([value, `${value} (unknown brand)`]);
+      return wrap(h('select', {
+        id,
+        'aria-describedby': described,
+        dataset: { col: f.col },
+        onchange: (e) => {
+          state.typing = false;
+          snapshot();
+          setBrand(state.wb, e.target.value); // every form in the sheet shares the brand
+          changed({ settings: true });
+        },
+      }, opts.map(([v, l]) => h('option', { value: v, selected: v === value.toLowerCase() }, l))));
+    }
+    case 'validator': {
+      const opts = [['', 'None'], ...state.brand.validators.map((v) => [v, v])];
+      if (value && !state.brand.validators.includes(value)) opts.push([value, `${value} (not in this brand)`]);
+      if (!state.brand.id && !value) return null; // no brand, no brand checks
+      return wrap(h('select', {
+        id,
+        'aria-describedby': described,
+        dataset: { col: f.col },
+        onchange: (e) => { commitCell(row, f.col, e.target.value); refreshSettings(id); },
+      }, opts.map(([v, l]) => h('option', { value: v, selected: v === value }, l))));
+    }
+    case 'include-source': {
+      const input = h('input', {
+        type: 'text', id, value, placeholder: f.placeholder, 'aria-describedby': described, oninput: onText,
+      });
+      const pick = h('button', {
+        type: 'button',
+        class: 'fb-button',
+        disabled: state.mode !== 'da',
+        title: state.mode === 'da' ? 'Browse the site\'s forms' : 'Browsing works when the builder is opened from Document Authoring',
+        onclick: async () => {
+          const start = text(value) ? normalisePath(value).replace(/\/[^/]*$/, '') || '/' : startFolder(state.config, brandOf(state.wb));
+          const picked = await pickForms({
+            start, list: (folder) => state.da.list(folder), exclude: [state.path], title: 'Choose the sub-form',
+          });
+          if (picked?.[0]) { commitCell(row, f.col, `${picked[0]}.json`); refreshSettings(id); }
+        },
+      }, 'Browse…');
+      return wrap(h('div', { class: 'fb-input-browse' }, input, pick));
+    }
     case 'options':
       return optionsEditor(row, f, id, node);
     case 'rule':
@@ -1128,6 +1649,8 @@ function ruleBuilder(row, node, id) {
   const newClause = (fields) => {
     const f = fields[0];
     if (!f) return { field: '', op: '!=', value: '' };
+    if (f.type === 'boolean') return { field: f.name, op: '=', value: 'true' };
+    if (f.type === 'number' && f.group === 'visitor') return { field: f.name, op: '>=', value: String(Math.max(0, f.min ?? 0)) };
     if (f.options?.length) return { field: f.name, op: '=', value: f.options[0].value };
     return { field: f.name, op: '!=', value: '' }; // "is not empty"
   };
@@ -1152,8 +1675,13 @@ function ruleBuilder(row, node, id) {
         apply();
         box.querySelector(`[data-focus="${focusKey('field')}"]`)?.focus();
       },
-    }, fields.map((f) => h('option', { value: f.name, selected: f.name === clause.field && !clause.other }, f.label)));
-    if (clause.field && !field) fieldSel.append(h('option', { value: clause.field, selected: true }, `${clause.field} (not a field in this form)`));
+    }, [['form', 'This form'], ['visitor', 'Visitor']].map(([group, label]) => {
+      const list = fields.filter((f) => f.group === group);
+      return list.length ? h('optgroup', { label }, list.map((f) => h('option', { value: f.name, selected: f.name === clause.field && !clause.other }, f.label))) : null;
+    }));
+    if (clause.field && !field) {
+      fieldSel.append(h('option', { value: clause.field, selected: true }, `${clause.field} (${isVisitorName(clause.field) ? 'not a visitor value' : 'not a field in this form'})`));
+    }
     fieldSel.append(h('option', { value: OTHER, selected: !!clause.other }, 'Another data value…'));
     const other = clause.other ? h('input', {
       type: 'text',
@@ -1177,6 +1705,7 @@ function ruleBuilder(row, node, id) {
         const empty = v.endsWith(' ');
         clause.op = v.trim();
         if (empty) clause.value = '';
+        else if (NUMBER_OPS.includes(clause.op) && !/^-?\d/.test(clause.value)) clause.value = '0';
         else if (!clause.value) clause.value = field?.options?.[0]?.value || '';
         apply();
         box.querySelector(`[data-focus="${focusKey('op')}"]`)?.focus();
@@ -1184,8 +1713,22 @@ function ruleBuilder(row, node, id) {
     }, ops.map(([v, l]) => h('option', { value: v, selected: v === current }, l)));
 
     let valueEl = null;
+    const numeric = field?.type === 'number' && (NUMBER_OPS.includes(clause.op) || field.group === 'visitor');
     if (clause.value || !current.endsWith(' ')) {
-      if (field?.options?.length) {
+      if (numeric) {
+        valueEl = h('input', {
+          type: 'number',
+          value: clause.value,
+          min: field.min,
+          max: field.max,
+          'aria-label': `Condition ${i + 1}: number`,
+          dataset: { focus: focusKey('value') },
+          oninput: (e) => {
+            clause.value = e.target.value.trim();
+            apply({ typing: true, redraw: false });
+          },
+        });
+      } else if (field?.options?.length) {
         valueEl = h('select', {
           'aria-label': `Condition ${i + 1}: value`,
           dataset: { focus: focusKey('value') },
@@ -1254,7 +1797,7 @@ function ruleBuilder(row, node, id) {
         'aria-label': 'Conditions as text, one per line: field = value',
         oninput: (e) => { setCell(row, 'Conditions', e.target.value); },
       });
-      box.append(ta, h('p', { class: 'fb-hint' }, 'One per line: field = value, field != value; nothing after = / != means empty / not empty.'));
+      box.append(ta, h('p', { class: 'fb-hint' }, 'One per line: field = value, field != value (nothing after = / != means empty / not empty), field >= 18, visitor.isMember, not …'));
     } else if (on) {
       if (rule.clauses.length > 1) {
         box.append(h('label', { class: 'fb-rule-match' }, 'Show when ', h('select', {
@@ -1323,6 +1866,18 @@ function widthGroup(node) {
   });
 }
 
+/** Which visitor.* values a form's rules read (and that they are never sent). */
+function visitorSummary(form) {
+  const labels = new Map(visitorFields().map((f) => [f.name, f.label]));
+  const names = [...new Set([form, ...descendants(form)].filter((n) => n.row)
+    .flatMap((n) => visitorNamesIn(parseRule(n.row))))];
+  if (!names.length) return h('p', { class: 'fb-hint' }, 'None. Use the Visitor group in "Show when" to show parts of the form only to some visitors.');
+  return [
+    h('ul', { class: 'fb-visitor-list' }, names.map((n) => h('li', {}, h('code', {}, n), ` ${labels.get(n) || '(unknown)'}`))),
+    h('p', { class: 'fb-hint' }, 'Visitor values only decide what is shown. They are never saved or sent. Try them with "Preview as".'),
+  ];
+}
+
 function renderSettings() {
   ui.settings.textContent = '';
   state.typing = false;
@@ -1343,7 +1898,32 @@ function renderSettings() {
   const type = TYPES[node.kind];
   const { row } = node;
   const label = labelOf(node);
+  const includeActions = node.kind === 'form-include' && text(row.Source) ? [
+    h('button', {
+      type: 'button',
+      class: 'fb-button',
+      onclick: () => {
+        // eslint-disable-next-line no-alert
+        if (isDirty() && !window.confirm('Discard your unsaved changes and open the sub-form?')) return;
+        load(normalisePath(row.Source));
+      },
+    }, 'Open this sub-form'),
+    h('button', {
+      type: 'button',
+      class: 'fb-button',
+      title: 'Replace it with an editable copy of the sub-form (later changes to the sub-form no longer show here)',
+      onclick: async () => {
+        // eslint-disable-next-line no-alert
+        if (!window.confirm(`Copy the content of ${text(row.Source)} into this form? Later changes to the sub-form will no longer show here.`)) return;
+        let sub;
+        try { sub = await readSheet(normalisePath(row.Source)); } catch (e) { status(e.message, 'error'); return; }
+        const ok = edit(() => inlineInclude(state.wb, node.orderRow, row, sub), { settings: true });
+        if (ok) { select(keyOf('form-container', node.id)); status('Detached: the sub-form\'s content is now part of this form.', 'ok'); } else status('Nothing to copy from that sub-form.', 'error');
+      },
+    }, 'Detach'),
+  ] : [];
   const actions = node.type === 'form' ? [] : [
+    ...includeActions,
     h('button', {
       type: 'button',
       class: 'fb-button',
@@ -1405,11 +1985,15 @@ function renderSettings() {
     g.fields.forEach((f) => shown.add(f.col));
     if (g.formOnly && node.type !== 'form') return;
     if (g.sectionOnly && node.type === 'form') return;
-    const fields = g.fields.filter((f) => !f.when || f.when(row)).map((f) => control(row, f, node));
+    const info = { parent: parentOf(node)?.row };
+    const fields = g.fields.filter((f) => !f.when || f.when(row, info))
+      .map((f) => control(row, f, node))
+      .filter(Boolean);
     if (!fields.length) return;
     ui.settings.append(group(g.title, [g.hint ? h('p', { class: 'fb-hint' }, g.hint) : null, fields], g.open !== false));
     if (i === 0 && node.orderRow !== undefined && node.type !== 'form') ui.settings.append(group('Width', widthGroup(node)));
   });
+  if (node.type === 'form') ui.settings.append(group('Visitor data used by this form', visitorSummary(node), false));
   const others = columnsOf(state.wb, node.kind).filter((c) => !shown.has(c));
   if (others.length) {
     ui.settings.append(group('Other columns', others.map((c) => control(row, { col: c, label: c, input: 'text' }, node)), false));
@@ -1438,6 +2022,7 @@ window.addEventListener('message', (e) => {
   if (msg.type === 'fb-ready') {
     ui.previewReady = true;
     sendShowHidden();
+    sendPersona();
     sendRender();
   }
   if (msg.type === 'fb-select' && state.tree?.nodes.has(msg.key)) {
@@ -1445,6 +2030,7 @@ window.addEventListener('message', (e) => {
     app.querySelector('.fb-node-row[aria-current]')?.scrollIntoView({ block: 'nearest' });
   }
   if (msg.type === 'fb-error') status(`Preview error: ${msg.message}`, 'error');
+  if (msg.type === 'fb-steps') renderSteps(msg.wizards);
 });
 
 /* ------------------------------------------------------------------------------------ */
@@ -1477,7 +2063,12 @@ window.addEventListener('beforeunload', (e) => { if (isDirty()) e.preventDefault
   renderOutline();
   renderSettings();
   await connectDA();
+  [state.config, state.personas] = await Promise.all([loadConfig(readSheet), loadPersonas()]);
+  fillPersonas();
   renderToolbar();
+  if (state.config.warnings.length) {
+    showBanner(`Site settings (${CONFIG_PATH}.json): ${state.config.warnings.join(' ')}`, [], 'warn');
+  }
   const params = new URLSearchParams(window.location.search);
   if (params.has('new')) { newFormDialog(); return; }
   if (params.get('form') && params.get('page')) setPageFor(normalisePath(params.get('form')), normalisePath(params.get('page')));

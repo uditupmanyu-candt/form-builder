@@ -8,16 +8,20 @@
  *   - Existing form: pick a sheet → the block is inserted.
  * Then "Open in Form Builder" continues in the builder on that form.
  */
-import { fromStarter, text } from './model.js';
+import { fromStarter, setBrand, text } from './model.js';
 import {
-  FORMS_FOLDER, STARTERS, blockHtml, builderUrl, client, connect, fileName, isFormWorkbook,
-  loadStarter, normalisePath,
+  blockHtml, builderUrl, client, connect, fileName, isFormWorkbook, loadPreset, normalisePath,
 } from './da.js';
+import {
+  defaultBrand, defaultConfig, loadConfig, presetsFor, startFolder,
+} from './config.js';
+import { pickFolder } from './folder-picker.js';
 
 const RECENT_KEY = 'form-builder:recent'; // shared with the builder (same origin)
 const root = document.getElementById('form-library');
 let conn = null;
 let da = null;
+let config = defaultConfig();
 
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
@@ -81,12 +85,43 @@ function newForm() {
   const name = h('input', {
     type: 'text', id: 'fl-name', placeholder: 'e.g. Coach sign-up', required: true, 'aria-describedby': 'fl-file',
   });
-  const folder = h('input', { type: 'text', id: 'fl-folder', value: FORMS_FOLDER });
+  let brand = defaultBrand(config);
+  let folderTyped = false;
+  const folder = h('input', { type: 'text', id: 'fl-folder', value: startFolder(config, brand) });
   const file = h('p', { class: 'fb-hint', id: 'fl-file' });
   const target = () => `${normalisePath(folder.value)}/${fileName(name.value)}`;
   const update = () => { file.textContent = fileName(name.value) ? `Saved as ${target()}.json` : ''; };
   name.addEventListener('input', update);
-  folder.addEventListener('input', update);
+  folder.addEventListener('input', () => { folderTyped = true; update(); });
+  const starters = h('fieldset', { class: 'fb-starters' });
+  const drawStarters = () => {
+    starters.textContent = '';
+    starters.append(h('legend', {}, 'Start from'), ...presetsFor(config, brand).map((p, i) => h(
+      'label',
+      { class: 'fb-starter' },
+      h('input', {
+        type: 'radio', name: 'fl-starter', value: p.id, checked: i === 0,
+      }),
+      h('span', {}, h('strong', {}, p.label), h('span', { class: 'fb-hint' }, p.description)),
+    )));
+  };
+  drawStarters();
+  const brandPicker = config.brands.length ? h('select', {
+    id: 'fl-brand',
+    onchange: (e) => {
+      brand = e.target.value;
+      if (!folderTyped) { folder.value = startFolder(config, brand); update(); }
+      drawStarters();
+    },
+  }, h('option', { value: '', selected: !brand }, 'No brand (site styles)'), config.brands.map((b) => h('option', { value: b.id, selected: b.id === brand }, b.label))) : null;
+  const browse = h('button', {
+    type: 'button',
+    class: 'fb-button',
+    onclick: async () => {
+      const picked = await pickFolder({ start: normalisePath(folder.value || '/'), list: (f) => da.list(f) });
+      if (picked) { folder.value = picked; folderTyped = true; update(); }
+    },
+  }, 'Browse…');
   const button = h('button', { type: 'submit', class: 'fb-button fb-primary fl-wide' }, 'Create and add to page');
   const submit = async (e) => {
     e.preventDefault();
@@ -100,8 +135,13 @@ function newForm() {
         message.textContent = `${path}.json already exists. Choose another name, or add it from "Existing form".`;
         return;
       }
-      const starterId = root.querySelector('input[name="fl-starter"]:checked')?.value || STARTERS[0].id;
-      await da.putSheet(path, fromStarter(await loadStarter(starterId), text(name.value)));
+      const presets = presetsFor(config, brand);
+      const id = root.querySelector('input[name="fl-starter"]:checked')?.value;
+      const preset = presets.find((p) => p.id === id) || presets[0];
+      if (!preset) { message.textContent = 'This site has no presets to start from.'; return; }
+      const wb = fromStarter(await loadPreset(preset, (p) => da.getSheet(p)), text(name.value));
+      setBrand(wb, brand);
+      await da.putSheet(path, wb);
       insert(path);
       done(path, true);
     } catch (err) {
@@ -115,15 +155,9 @@ function newForm() {
     'form',
     { class: 'fl-panel', onsubmit: submit },
     h('div', { class: 'fb-field' }, h('label', { htmlFor: 'fl-name' }, 'Form name'), name, file),
-    h('fieldset', { class: 'fb-starters' }, h('legend', {}, 'Start from'), STARTERS.map((s, i) => h(
-      'label',
-      { class: 'fb-starter' },
-      h('input', {
-        type: 'radio', name: 'fl-starter', value: s.id, checked: i === 0,
-      }),
-      h('span', {}, h('strong', {}, s.label), h('span', { class: 'fb-hint' }, s.description)),
-    ))),
-    h('details', { class: 'fl-more' }, h('summary', {}, 'Folder'), h('div', { class: 'fb-field' }, h('label', { htmlFor: 'fl-folder', class: 'fb-visually-hidden' }, 'Folder'), folder)),
+    brandPicker ? h('div', { class: 'fb-field' }, h('label', { htmlFor: 'fl-brand' }, 'Brand'), brandPicker) : null,
+    starters,
+    h('details', { class: 'fl-more' }, h('summary', {}, 'Folder'), h('div', { class: 'fb-field' }, h('label', { htmlFor: 'fl-folder', class: 'fb-visually-hidden' }, 'Folder'), h('div', { class: 'fb-input-browse' }, folder, browse))),
     message,
     button,
   );
@@ -132,7 +166,7 @@ function newForm() {
 function existingForm() {
   const list = h('ul', { class: 'fl-list' });
   const message = h('p', { class: 'fb-hint fb-error', role: 'alert' });
-  const folder = h('input', { type: 'text', id: 'fl-browse', value: FORMS_FOLDER });
+  const folder = h('input', { type: 'text', id: 'fl-browse', value: startFolder(config, defaultBrand(config)) });
   const add = async (path, button) => {
     message.textContent = '';
     button.disabled = true;
@@ -213,5 +247,6 @@ function render() {
     return;
   }
   da = client(conn);
+  config = await loadConfig((p) => da.getSheet(p));
   render();
 }());

@@ -13,28 +13,28 @@
 import {
   COMPONENT_TABS, keyOf, rows, text,
 } from './model.js';
+import {
+  NUMBER_OPS, clauseLine, isAnyOperator, parseConditions,
+} from '../../blocks/form-container/conditions.js';
+import { VISITOR_FIELDS, VISITOR_PREFIX } from '../../scripts/visitor/visitor.js';
 
-const CLAUSE = /^([\w.[\]-]+)\s*(!=|=)\s*(.*)$/;
-const isAny = (op) => /^(or|\|\|)$/i.test(text(op));
+const isAny = isAnyOperator;
+export const isVisitorName = (name) => text(name).startsWith(VISITOR_PREFIX);
 
 /* ------------------------------------------------------------------------------------ */
 /* read / write                                                                         */
 /* ------------------------------------------------------------------------------------ */
 
-/** Cells → { clauses: [{ field, op, value }], match: 'all'|'any', unreadable: [lines] }. */
+/**
+ * Cells → { clauses: [{ field, op, value, not, bare }], match: 'all'|'any', unreadable: [lines] }
+ * (the same parser the block uses: blocks/form-container/conditions.js).
+ */
 export function parseRule(row) {
-  const clauses = [];
-  const unreadable = [];
-  String(row?.Conditions ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
-    .forEach((line) => {
-      const m = line.match(CLAUSE);
-      if (m) clauses.push({ field: m[1], op: m[2], value: m[3].trim() });
-      else unreadable.push(line);
-    });
+  const { clauses, unreadable } = parseConditions(row?.Conditions);
   return { clauses, unreadable, match: isAny(row?.['Logical Operator']) ? 'any' : 'all' };
 }
 
-const lineOf = ({ field, op, value }) => `${field} ${op} ${value}`.trimEnd() + (value ? '' : ' ');
+const lineOf = clauseLine;
 
 /**
  * Rule → cells. Writes the same syntax the sheets already use (`role = HEAD`), keeps lines
@@ -94,6 +94,25 @@ export function descendants(node) {
   return out;
 }
 
+const YES_NO = [{ label: 'yes', value: 'true' }, { label: 'no', value: 'false' }];
+
+/** The visitor values a rule can use (scripts/visitor/visitor.js registry), as rule fields. */
+export function visitorFields() {
+  return VISITOR_FIELDS.map((f) => ({
+    key: `visitor:${f.name}`,
+    name: `${VISITOR_PREFIX}${f.name}`,
+    label: f.label,
+    kind: 'visitor',
+    multi: false,
+    options: (f.type === 'boolean' && YES_NO) || (f.values ? f.values.map(([value, label]) => ({ label, value })) : null),
+    source: '',
+    type: f.type,
+    min: f.min,
+    max: f.max,
+    group: 'visitor',
+  }));
+}
+
 /**
  * The fields of `node`'s form that a rule can test, with what the value picker needs:
  * { key, name, label, kind, multi, options: [{label, value}] | null, source }.
@@ -123,36 +142,82 @@ export function ruleFields(tree, node) {
         multi: kind === 'form-options' && /checkbox/i.test(row.Type),
         options: hasOptions && isStatic ? parseOptions(row.Options) : null,
         source: kind === 'form-dropdown' && /^datasource$/i.test(row.Source) ? text(row.Datasource) : '',
+        type: kind === 'form-text' && /^number$/i.test(text(row.Constraint)) ? 'number' : 'text',
+        group: 'form',
       };
-    });
+    })
+    .concat(visitorFields());
 }
 
-/** Operators that make sense for a field. */
+/** Operators that make sense for a field (a trailing space = "empty" / "not empty"). */
 export function operatorsFor(field) {
   if (field?.multi) {
     return [['=', 'includes'], ['!=', "doesn't include"], ['= ', 'has nothing ticked'], ['!= ', 'has something ticked']];
   }
+  if (field?.type === 'boolean') return [['=', 'is'], ['!=', 'is not']];
+  if (field?.type === 'number') {
+    const empty = field.group === 'visitor' ? [] : [['= ', 'is empty'], ['!= ', 'is not empty']];
+    return [['=', 'is'], ['!=', 'is not'], ['>=', 'is at least'], ['>', 'is more than'], ['<=', 'is at most'], ['<', 'is less than'], ...empty];
+  }
+  if (field?.group === 'visitor') return [['=', 'is'], ['!=', 'is not']];
   return [['=', 'is'], ['!=', 'is not'], ['= ', 'is empty'], ['!= ', 'is not empty']];
 }
 
-/** "Role is Head coach or Role is Assistant coach" (labels where known, codes otherwise). */
+/** "is an active member" → "is not an active member" (visitor yes / no values, in words). */
+function negate(label) {
+  if (/^is /i.test(label)) return label.replace(/^is /i, 'is not ');
+  if (/^has /i.test(label)) return label.replace(/^has /i, "doesn't have ");
+  return `not ${label}`;
+}
+
+const NUMBER_WORDS = {
+  '>=': (n) => `is ${n} or more`,
+  '>': (n) => `is more than ${n}`,
+  '<=': (n) => `is ${n} or less`,
+  '<': (n) => `is less than ${n}`,
+};
+
+/** One clause in words: "Role is Head coach", "visitor is a member", "Age is 18 or more". */
+function clauseWords(clause, f) {
+  const {
+    field, op, value, not,
+  } = clause;
+  const label = f ? f.label : field;
+  const opt = f?.options?.find((o) => o.value === value);
+  const shown = opt ? opt.label : value;
+  let words;
+  if (f?.type === 'boolean' && /^(true|false)$/i.test(value) && (op === '=' || op === '!=')) {
+    const yes = (value.toLowerCase() === 'true') === (op === '=');
+    if (f.group === 'visitor') {
+      const phrase = label.charAt(0).toLowerCase() + label.slice(1); // "is an active member"
+      words = `visitor ${yes ? phrase : negate(phrase)}`;
+    } else words = `${label} is ${yes ? 'yes' : 'no'}`;
+  } else if (NUMBER_OPS.includes(op)) {
+    words = `${label} ${NUMBER_WORDS[op](value)}`;
+  } else if (!value) {
+    if (f?.multi) words = `${label} ${op === '=' ? 'has nothing ticked' : 'has something ticked'}`;
+    else words = `${label} ${op === '=' ? 'is empty' : 'is not empty'}`;
+  } else if (f?.multi) words = `${label} ${op === '=' ? 'includes' : "doesn't include"} ${shown}`;
+  else words = `${label} ${op === '=' ? 'is' : 'is not'} ${shown}`;
+  return not ? `not (${words})` : words;
+}
+
+/** "Role is Head coach or visitor is an active member" (labels where known, codes otherwise). */
 export function summarise(rule, fields) {
   const byName = new Map(fields.map((f) => [f.name, f]));
-  const parts = rule.clauses.map(({ field, op, value }) => {
-    const f = byName.get(field);
-    const label = f ? f.label : field;
-    const opt = f?.options?.find((o) => o.value === value);
-    const shown = opt ? opt.label : value;
-    if (!value) {
-      if (f?.multi) return `${label} ${op === '=' ? 'has nothing ticked' : 'has something ticked'}`;
-      return `${label} ${op === '=' ? 'is empty' : 'is not empty'}`;
-    }
-    if (f?.multi) return `${label} ${op === '=' ? 'includes' : "doesn't include"} ${shown}`;
-    return `${label} ${op === '=' ? 'is' : 'is not'} ${shown}`;
-  });
+  const parts = rule.clauses.map((c) => clauseWords(c, byName.get(c.field)));
   rule.unreadable.forEach((l) => parts.push(`"${l}"`));
   return parts.join(rule.match === 'any' ? ' or ' : ' and ');
 }
+
+/** The visitor values a rule (or a whole form) reads: ['visitor.isMember', …]. */
+export function visitorNamesIn(rule) {
+  return [...new Set(rule.clauses.map((c) => c.field).filter(isVisitorName))];
+}
+
+/** Does this rule depend ONLY on visitor values (so it can be worked out before drawing)? */
+export const visitorOnly = (rule) => rule.clauses.length > 0
+  && rule.unreadable.length === 0 && rule.clauses.every((c) => isVisitorName(c.field));
 
 /* ------------------------------------------------------------------------------------ */
 /* keeping rules valid when fields change                                               */
@@ -208,6 +273,73 @@ export function removeReferences(tree, form, name, value) {
 /* checker                                                                              */
 /* ------------------------------------------------------------------------------------ */
 
+const sameValue = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+
+const PAYLOAD_CELLS = ['Additional Payload Mapping', 'Post Body Map', 'Submit Data Path', 'Submit Data Name', 'Carry Answers'];
+
+/**
+ * Visitor values are never sent: a field can't be saved as visitor.*, and no payload setting may
+ * read or write one. (The block enforces this too; the check explains it to the author.)
+ */
+export function visitorLeaks(form, all = descendants(form)) {
+  const problems = [];
+  all.filter((n) => n.type === 'field' && isVisitorName(dataName(n))).forEach((n) => problems.push({
+    key: n.key, level: 'error', message: `"${dataName(n)}" can't be a data name: visitor values are never saved or sent. Rename it.`,
+  }));
+  [form, ...all.filter((n) => n.kind === 'form-container')].forEach((n) => {
+    PAYLOAD_CELLS.forEach((col) => {
+      if (/(^|[\s=:,>-])visitor\./m.test(String(n.row?.[col] ?? ''))) {
+        problems.push({ key: n.key, level: 'error', message: `"${col}" uses a visitor value: visitor values are never sent, so it is ignored.` });
+      }
+    });
+  });
+  return problems;
+}
+
+const isWizardRow = (row) => /^wizard$/i.test(text(row?.Display));
+const isResultRow = (row) => /^result$/i.test(text(row?.['Step Type']));
+
+/**
+ * Wizard problems: no steps, an empty step, a button inside a step (it belongs in the wizard
+ * itself, where it shows on the last step), a closing screen that isn't last, a stray Step Type.
+ */
+export function wizardProblems(tree) {
+  const problems = [];
+  tree.nodes.forEach((n) => {
+    if (n.kind !== 'form-container' || !n.row) return;
+    const parent = tree.nodes.get(keyOf('form-container', n.parentId));
+    if (isResultRow(n.row) && !isWizardRow(parent?.row)) {
+      problems.push({ key: n.key, level: 'warn', message: 'Marked as a closing screen, but it is not inside a wizard: it shows as a normal section.' });
+    }
+    if (!isWizardRow(n.row)) return;
+    // sections and sub-forms inside a wizard are its steps
+    const steps = (n.children || []).filter((c) => (c.kind === 'form-container' || c.kind === 'form-include') && c.type !== 'broken');
+    const counted = steps.filter((c) => !isResultRow(c.row));
+    if (!counted.length) {
+      problems.push({ key: n.key, level: 'error', message: 'This wizard has no steps: add sections inside it (+ Add → Step).' });
+      return;
+    }
+    if (counted.length === 1) problems.push({ key: n.key, level: 'warn', message: 'This wizard has only one step.' });
+    const lastStep = steps.indexOf(counted[counted.length - 1]);
+    steps.forEach((c, i) => {
+      if (isResultRow(c.row) && i < lastStep) {
+        problems.push({ key: c.key, level: 'warn', message: 'A closing screen should come after the last step.' });
+      }
+      const inside = descendants(c);
+      if (c.kind === 'form-container' && !isResultRow(c.row) && !inside.some((d) => d.type === 'field' && d.kind !== 'form-button')) {
+        problems.push({ key: c.key, level: 'warn', message: 'This step has no fields yet.' });
+      }
+      inside.filter((d) => d.kind === 'form-button').forEach((d) => problems.push({
+        key: d.key, level: 'warn', message: 'Buttons go in the wizard itself (after the steps), where they show on the last step. Inside a step it shows only on that step.',
+      }));
+    });
+    if (!(n.children || []).some((c) => c.kind === 'form-button') && !descendants(n).some((d) => d.kind === 'form-button')) {
+      problems.push({ key: n.key, level: 'warn', message: 'This wizard has no button to save at the end: add one inside the wizard, after the steps.' });
+    }
+  });
+  return problems;
+}
+
 const hasApi = (form) => /^api$/i.test(text(form?.row?.['Get data from']));
 
 /**
@@ -218,6 +350,7 @@ export function checkRules(tree, { optionsFor = () => null } = {}) {
   const problems = [];
   tree.forms.forEach((form) => {
     const all = descendants(form);
+    const hasIncludes = all.some((n) => n.kind === 'form-include');
     const fields = ruleFields(tree, form);
     const byName = new Map(fields.map((f) => [f.name, f]));
     // duplicate data names make rules (and saving) ambiguous
@@ -234,13 +367,47 @@ export function checkRules(tree, { optionsFor = () => null } = {}) {
     });
     all.filter((n) => n.row).forEach((n) => {
       const rule = parseRule(n.row);
-      rule.unreadable.forEach((l) => problems.push({ key: n.key, level: 'error', message: `This condition can't be read: "${l}". Use field = value or field != value.` }));
-      rule.clauses.forEach(({ field, value }) => {
+      rule.unreadable.forEach((l) => problems.push({ key: n.key, level: 'error', message: `This condition can't be read: "${l}". Use field = value, field != value, field >= number, or not …` }));
+      rule.clauses.forEach(({ field, op, value }) => {
         const f = byName.get(field);
         if (!f) {
-          problems.push(hasApi(form)
+          if (isVisitorName(field)) {
+            problems.push({ key: n.key, level: 'error', message: `"${field}" is not a visitor value. Pick one from the Visitor group.` });
+            return;
+          }
+          if (hasIncludes) {
+            problems.push({ key: n.key, level: 'warn', message: `"${field}" is not a field in this form: it must come from a sub-form or the pre-fill data.` });
+            return;
+          }
+          problems.push(hasApi(form) || /^previous$/i.test(text(form.row?.['Get data from']))
             ? { key: n.key, level: 'warn', message: `"${field}" is not a field in this form, so it must come from the pre-fill data.` }
             : { key: n.key, level: 'error', message: `No field in this form is saved as "${field}".` });
+          return;
+        }
+        if (NUMBER_OPS.includes(op)) {
+          if (!/^-?\d+(\.\d+)?$/.test(value)) {
+            problems.push({ key: n.key, level: 'error', message: `"${f.label}" ${op} "${value}": a number comparison needs a number.` });
+            return;
+          }
+          if (f.type !== 'number') {
+            problems.push(f.group === 'visitor'
+              ? { key: n.key, level: 'error', message: `"${f.label}" is not a number, so ${op} never matches.` }
+              : { key: n.key, level: 'warn', message: `"${f.label}" is not a Number field: ${op} only matches when the visitor types a number.` });
+          }
+          return;
+        }
+        if (f.group === 'visitor') {
+          if (f.type === 'number' && value && !/^-?\d+(\.\d+)?$/.test(value)) {
+            problems.push({ key: n.key, level: 'error', message: `"${f.label}" is a number: "${value}" never matches.` });
+          } else if (f.options && !f.options.some((o) => sameValue(o.value, value))) {
+            problems.push({
+              key: n.key,
+              level: 'error',
+              message: f.type === 'boolean'
+                ? `"${f.label}" is yes / no: use true or false (got "${value}").`
+                : `"${f.label}" is never "${value}". It can be: ${f.options.map((o) => o.value || '(empty)').join(', ')}.`,
+            });
+          }
           return;
         }
         if (f.key === n.key) {
@@ -255,8 +422,18 @@ export function checkRules(tree, { optionsFor = () => null } = {}) {
           problems.push({ key: n.key, level: 'error', message: `"${f.label}" has no option saved as "${value}".` });
         }
       });
+      // "leave out" can only be worked out up front when the rule reads visitor values only
+      if (/^leave[\s-]*out$/i.test(text(n.row['When hidden for visitor']))) {
+        if (!rule.clauses.length) {
+          problems.push({ key: n.key, level: 'warn', message: '"Leave out" has no effect: there is no Show when rule.' });
+        } else if (!visitorOnly(rule)) {
+          problems.push({ key: n.key, level: 'warn', message: 'This rule also reads answers in the form, so it can\'t be worked out before the form is drawn: it is hidden instead of left out.' });
+        }
+      }
     });
+    problems.push(...visitorLeaks(form, all));
   });
+  problems.push(...wizardProblems(tree));
   return problems;
 }
 
