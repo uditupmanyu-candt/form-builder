@@ -64,9 +64,11 @@ const isVisitorName = (name) => text(name).startsWith(VISITOR);
 // a payload setting that reads or writes a visitor value (never sent: see "Visitor data" above)
 const mentionsVisitor = (value) => /(^|[\s=:,>-])visitor\./.test(String(value ?? ''));
 const LEAVE_OUT = /^leave[\s-]*out$/i;
+// preview hosts, and the Form Builder's preview wherever it runs (a test persona may be active)
 const previewHost = () => {
-  const { hostname } = window.location;
-  return hostname === 'localhost' || hostname.endsWith('.aem.page');
+  const { hostname, pathname } = window.location;
+  return hostname === 'localhost' || hostname.endsWith('.aem.page')
+    || pathname.startsWith('/tools/form-builder');
 };
 
 /**
@@ -431,7 +433,9 @@ export default async function decorate(block) {
     const valueOf = (name) => {
       if (isVisitorName(name)) return visitorValue(name);
       const c = components.find((x) => x.name === name);
-      return c ? c.getValue() : getPath(data, name);
+      if (!c) return getPath(data, name);
+      // a hidden field's answer doesn't count (it isn't sent either): only what was pre-filled
+      return c.el.hidden ? getPath(data, name) : c.getValue();
     };
     const sectionConds = [...containers.values()]
       .filter((c) => c !== top && topOf(c) === top)
@@ -446,7 +450,7 @@ export default async function decorate(block) {
       }
       return false;
     };
-    const updateVisibility = () => {
+    const visibilityPass = () => {
       sectionConds.forEach(({ c, test }) => { c.el.hidden = !test(valueOf); });
       top.components.forEach((comp) => {
         const hidden = (comp.visibleWhen && !comp.visibleWhen(valueOf)) || isHidden(comp);
@@ -456,6 +460,16 @@ export default async function decorate(block) {
           ctrl.disabled = !!hidden || lockedChoice;
         });
       });
+    };
+    // hiding a field can change rules that read it: repeat until nothing changes (a few passes)
+    const hiddenState = () => [
+      ...sectionConds.map(({ c }) => c.el.hidden), ...top.components.map((c) => c.el.hidden),
+    ].join();
+    const updateVisibility = () => {
+      for (let pass = 0, before = ''; pass < 5 && before !== hiddenState(); pass += 1) {
+        before = hiddenState();
+        visibilityPass();
+      }
       wizards.forEach((w) => w.refresh());
     };
     const wizardContainers = [...containers.values()]
@@ -550,6 +564,11 @@ export default async function decorate(block) {
       };
       if (nextPage && !submitEndpoint) { // a chain step without saving: just continue
         continueToNext();
+        return;
+      }
+      if (!submitEndpoint && wizards.some((w) => w.info().hasResult)) {
+        // nothing is sent: a wizard still ends on its closing screen (quizzes, demos)
+        wizards.forEach((w) => w.done());
         return;
       }
       if (persona) { // never send anything while previewing as a test persona

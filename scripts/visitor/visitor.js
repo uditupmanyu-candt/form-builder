@@ -191,18 +191,29 @@ export function toLegacy(visitor) {
     .map((f) => [f.legacy, visitor[f.name]]));
 }
 
-/** "Preview as" is allowed on local and preview hosts only — never live / production. */
+/** "Preview as" (`?as=`) is allowed on local and preview hosts only — never live / production. */
 export function previewAllowed() {
   const { hostname } = window.location;
   return hostname === 'localhost' || hostname.endsWith('.aem.page');
 }
+
+/**
+ * The Form Builder (an authoring tool, /tools/form-builder…). Document Authoring may serve it
+ * from the site's *.aem.live host, so its preview may use test personas there too. Real pages on
+ * *.aem.live never do: `?as=` stays preview-host only.
+ */
+export function inFormBuilder() {
+  return window.location.pathname.startsWith('/tools/form-builder');
+}
+
+const personasAllowed = () => previewAllowed() || inFormBuilder();
 
 const codeBase = () => window.hlx?.codeBasePath || '';
 
 let personasPromise;
 /** The test personas ({ id: { label, profile } }), loaded once, preview hosts only. */
 export function loadPersonas() {
-  if (!previewAllowed()) return Promise.resolve({});
+  if (!personasAllowed()) return Promise.resolve({});
   if (!personasPromise) {
     personasPromise = fetch(`${codeBase()}/scripts/visitor/personas.json`)
       .then((r) => (r.ok ? r.json() : {}))
@@ -215,10 +226,11 @@ export function loadPersonas() {
 let override = null; // persona id set by the Form Builder preview (wins over ?as=)
 
 async function previewPersona() {
-  if (!previewAllowed()) return null;
+  if (!personasAllowed()) return null;
   const personas = await loadPersonas();
   // the builder preview never falls through to a real sign-in: unknown = signed out
   if (override) return personas[override] ? { name: override, ...personas[override] } : { name: 'signed-out', label: 'Signed out', profile: null };
+  if (!previewAllowed()) return null; // ?as= only on preview hosts
   try {
     const param = new URLSearchParams(window.location.search).get('as');
     if (param === 'off') sessionStorage.removeItem(STORAGE_KEY);
@@ -312,11 +324,12 @@ export async function getVisitor({ provider } = {}) {
 }
 
 /**
- * Form Builder preview only: show the page as a test persona. Accepted on preview hosts only,
- * never makes a profile call, never reads the author's own sign-in. `''` = signed out.
+ * Form Builder preview only: show the page as a test persona. Accepted on preview hosts and in
+ * the Form Builder only, never makes a profile call, never reads the author's own sign-in.
+ * `''` = signed out.
  */
 export function usePreviewPersona(name) {
-  if (!previewAllowed()) return false;
+  if (!personasAllowed()) return false;
   override = name || 'signed-out';
   sourcePromise = null;
   return true;

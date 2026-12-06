@@ -31,6 +31,10 @@ export const BUILT_IN_STARTERS = [
   { id: 'survey', label: 'Survey', description: 'Rating with follow-up questions, plus newsletter preferences.' },
   { id: 'wizard', label: 'Wizard', description: 'Three steps with Back / Next, a progress counter and a thank-you screen.' },
   { id: 'member-only', label: 'Member-only', description: 'Sections that appear only for signed-in members, using visitor data.' },
+  // demos rebuilt from ustacoaching.com's own multi-step pop-ups
+  { id: 'usta-quiz', label: 'USTA coaching quiz', description: 'ustacoaching.com quiz: questions change with your answers; the result screen is picked by rules.' },
+  { id: 'usta-onboarding', label: 'USTA onboarding', description: 'ustacoaching.com onboarding: coaching questions, demographics, fast-track; closing screen by visitor (school partner).' },
+  { id: 'usta-join', label: 'USTA join', description: 'ustacoaching.com Join: personal info, provider type (non-members only), business, referral, package by age with a Safe Play check.' },
 ];
 
 export const BRAND_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;

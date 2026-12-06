@@ -54,7 +54,8 @@ A complete example is in [`samples/form-builder.config.json`](samples/form-build
 | `coach-signup` | Coach sign-up | Approved sign-up form | `/forms/presets/coach-signup` | `usta` | 4 |
 
 - **Source**: `starter:<id>` for a built-in starter (`blank`, `contact`, `registration`,
-  `survey`, `wizard`, `member-only`), or the path of **any form in content**.
+  `survey`, `wizard`, `member-only`, and the ustacoaching.com demos `usta-quiz`,
+  `usta-onboarding`, `usta-join`), or the path of **any form in content**.
 - **Brands**: blank = every brand; otherwise a comma-separated list of brand IDs.
 - **Order**: lowest first.
 - Without a `presets` tab, every built-in starter is offered.

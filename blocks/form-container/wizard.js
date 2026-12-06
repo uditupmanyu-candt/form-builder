@@ -6,8 +6,9 @@
  * default "Step"), Back Label, Next Label, Step Error Message (shown on Next when a field in the
  * step needs attention), Hide Next Until Answered (true: Next appears once the step has an
  * answer), Remember Progress (true: the step and answers survive a reload, browser session only).
- * Step row column: Step Type = step | result. A result step is the closing screen: not counted,
- * shown after a successful save; a `#wizard-start` link on it starts again.
+ * Step row column: Step Type = step | result. A result step is a closing screen: not counted,
+ * shown after a successful save; a `#wizard-start` link on it starts again. With several, the
+ * first one whose "Show when" rule holds is shown (e.g. one result per answer or visitor).
  *
  * - Next checks only the current step; Back keeps answers.
  * - Steps hidden by a "Show when" rule are skipped (not counted, checked or sent); steps left
@@ -226,16 +227,17 @@ export default function createWizard({
     /** Saved: show the closing screen (if any) and forget the remembered progress. */
     done() {
       try { sessionStorage.removeItem(storageKey); } catch { /* ignore */ }
-      if (!results.length) return;
+      const result = results.find(visible); // the first closing screen whose rule holds
+      if (!result) return;
       finished = true;
       all.forEach((s) => {
-        const on = s === results[0];
+        const on = s === result;
         s.classList.toggle('fc-step-inactive', !on);
         s.inert = !on;
       });
       nav.hidden = true;
       progress.textContent = '';
-      (results[0].querySelector(':scope > .fc-title') || results[0]).focus();
+      (result.querySelector(':scope > .fc-title') || result).focus();
     },
     /** Builder preview: jump to the step that contains `node` (or a step element). */
     showStep(node) {
@@ -251,7 +253,7 @@ export default function createWizard({
         index: finished ? -1 : list.indexOf(current),
         count: list.length,
         titles: list.map((s) => text(s.querySelector(':scope > .fc-title')?.textContent)),
-        hasResult: results.length > 0,
+        hasResult: results.some(visible),
       };
     },
     /** Builder preview: go to the n-th available step. */

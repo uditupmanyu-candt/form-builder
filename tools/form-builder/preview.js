@@ -113,7 +113,8 @@ window.addEventListener('message', (e) => {
   if (msg.type === 'fb-select') {
     selected = msg.key || '';
     markSelected();
-    showSelectedStep();
+    // jump to the step only when the author picked it in the outline (not a click in the form)
+    if (msg.scroll !== false) showSelectedStep();
     if (msg.scroll) document.querySelector('.fb-selected')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
   if (msg.type === 'fb-show-hidden') document.body.classList.toggle('fb-show-hidden', !!msg.on);
