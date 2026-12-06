@@ -27,6 +27,10 @@
  *                   (1-12). Rows are placed in this order; a section not listed is appended to
  *                   its parent.
  *
+ * Sample API: an `API Base` that is a path on this site (e.g. /udit/drafts/udit/sample-api) is a
+ * replica of the API made of sheets, one per endpoint (sample-api.js): loads, options and saves
+ * work for the test persona previewed, and nothing is sent anywhere.
+ *
  * Pop-up: `Open As` = popup on the form row shows it in a pop-up (popup.js), opened by a button,
  * a `#<Popup Link>` link, or on load. Blank = in the page, as before.
  *
@@ -59,6 +63,7 @@ import {
 import { getToken, markSignedOut } from '../../scripts/visitor/auth.js';
 import { loadCSS } from '../../scripts/aem.js';
 import { brandFiles } from './brands/brands.js';
+import { isSampleApi, sampleGet, sampleSave } from './sample-api.js';
 
 const COMPONENTS = ['form-text', 'form-dropdown', 'form-options', 'form-date', 'form-button'];
 const RULE_TABS = ['form-container', ...COMPONENTS];
@@ -312,9 +317,15 @@ export default async function decorate(block) {
   const tabs = Object.fromEntries(COMPONENTS.map((k) => [k, sheetRows(workbook, k)]));
   // one token source (scripts/visitor/auth.js); a form's own Auth Token Key wins; none for personas
   const authToken = (c) => (persona ? '' : getToken({ key: inherited(c, 'Auth Token Key') }));
+  // the sample API (sheets standing in for the real API, see sample-api.js): who is asking
+  const sampleUser = persona?.name || '';
   const ctxFor = (c) => ({
     fetchSheet: (url) => fetchJson(url),
     fetchApi: async (path) => {
+      if (isSampleApi(inherited(c, 'API Base'))) {
+        const r = await sampleGet(inherited(c, 'API Base'), path, sampleUser, fetchJson);
+        return r.ok ? r.json : null;
+      }
       const token = authToken(c);
       const r = await request(`${inherited(c, 'API Base')}${path}`, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
       return r.ok ? r.json : null;
@@ -409,6 +420,14 @@ export default async function decorate(block) {
         if (!isVisitorName(name)) setPath(data, name, value);
       });
       signedIn = persona ? !!visitor?.signedIn : !!token;
+    } else if (/^api$/i.test(text(row['Get data from'])) && endpoint && isSampleApi(inherited(top, 'API Base'))) {
+      // the sample API: the previewed user's row of the endpoint's sheet (signed out = 401)
+      const r = await sampleGet(inherited(top, 'API Base'), endpoint, sampleUser, fetchJson);
+      if (r.status === 401) notice.dataset.mode = notice.dataset.mode || 'signed-out';
+      else {
+        signedIn = true;
+        data = (r.ok && r.json) || {};
+      }
     } else if (persona) {
       // a test persona: no API is called, the sample data (if any) stands in for the prefill
       signedIn = !!visitor?.signedIn;
@@ -604,7 +623,8 @@ export default async function decorate(block) {
         wizards.forEach((w) => w.done());
         return;
       }
-      if (persona) { // never send anything while previewing as a test persona
+      const sample = isSampleApi(inherited(top, 'API Base'));
+      if (persona && !sample) { // never send anything while previewing as a test persona
         button?.setStatus(`Preview only: not sent (previewing as ${persona.label}).`);
         return;
       }
@@ -641,11 +661,14 @@ export default async function decorate(block) {
 
       buttons.forEach((b) => { b.button.disabled = true; });
       try {
-        const r = await request(`${inherited(top, 'API Base')}${submitEndpoint}`, {
-          method: text(row['Submit HTTP method']).toUpperCase() || 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken(top)}` },
-          body: JSON.stringify(payload),
-        });
+        // the sample API keeps the save in this browser; the real API gets the request
+        const r = sample
+          ? sampleSave(inherited(top, 'API Base'), submitEndpoint, sampleUser, payload)
+          : await request(`${inherited(top, 'API Base')}${submitEndpoint}`, {
+            method: text(row['Submit HTTP method']).toUpperCase() || 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken(top)}` },
+            body: JSON.stringify(payload),
+          });
         if (r.status === 401) {
           signedIn = false;
           throw new Error(inherited(top, 'Sign-in Message') || 'Sign in to save your changes.');
@@ -658,7 +681,7 @@ export default async function decorate(block) {
         initial = new Map(components.map((c) => [c, snapshot(c)]));
         wizards.forEach((w) => w.done());
         dirty = false;
-        button?.setStatus(button.successTitle || 'Saved');
+        button?.setStatus(`${button.successTitle || 'Saved'}${sample ? ' (sample API: kept in this browser)' : ''}`);
         if (nextPage) continueToNext();
         else if (text(row['Redirect URL'])) window.location.href = text(row['Redirect URL']);
         else if (isTrue(row['Refresh Page After Submit'])) window.location.reload();

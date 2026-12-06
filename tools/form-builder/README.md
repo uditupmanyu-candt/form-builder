@@ -90,24 +90,34 @@ left, folders and forms as cards (grid or list) with search, and the selected fo
 right (title, brand, fields, steps, sub-forms, visitor rules, where it saves, last changed).
 Double-click or **Open**; **Open by path** works everywhere.
 
-## Sample API data and sample users (in Document Authoring)
+## Sample API: a replica of the USTA API, made of sheets (in Document Authoring)
 
-Until the USTA APIs are connected, sample API data lives as sheets in the site's content, folder
-`/udit/drafts/udit/sample-api/`:
+Until the USTA APIs are connected, `/udit/drafts/udit/sample-api/` holds one sheet per endpoint, at
+the endpoint's own path, with **one row per sample user** (`ID`, `Label`, then the response fields
+in dot notation):
 
-| Sheet | What it is |
-|---|---|
-| `users` | One row per kind of visitor: `ID`, `Label`, `Signed In`, `Membership`, `Package`, `Safe Play`, `Age`, `Coach Type`, `School Partner`, then their profile data in data-name columns (`firstName`, `contactEmail`, `address.city`, `playerTypes` as a comma list …) |
-| `us-states`, `certifications`, `topics` | Option lists (`Label` / `Value`), loaded by fields whose options come from the API |
+| Endpoint | Sheet (under `sample-api`) | Used by |
+|---|---|---|
+| `GET /v1/profile/lightweight` | `v1/profile/lightweight` | who the visitor is: **Preview as** lists these rows; `membership.status`, `membership.packageCode`, `safePlayStatus`, `dateOfBirth` drive `visitor.*` |
+| `GET / PUT /v1/profile/me` | `v1/profile/me` | Edit Profile |
+| `GET / PUT /v1/profile/me/account` | `v1/profile/me/account` | Settings |
+| `GET / PUT /v1/profile/me/pii`, `/shipping-address`, `/business-info`, `/referral` | `v1/profile/me/...` | the Join steps |
+| `GET /v1/profile/me/coaching` | `v1/profile/me/coaching` | Bring tennis to your school |
+| `GET / POST /v1/school/me/team/program` | `v1/school/me/team/program` | Team registration |
+| option lists | `v1/profile/coach-types`, `v1/profile/referral-sources`, `us-states`, `certifications`, `topics` | `Label` / `Value` rows (no `ID`) |
 
-- **Preview as** lists these users (settings `personas-sheet` = `/udit/drafts/udit/sample-api/users`),
-  so `visitor.under18`, `visitor.safePlayApproved`, `visitor.package` … follow each row.
-- A form whose **Sample data sheet** is the users sheet is pre-filled with the row of the user
-  you preview as (signed out = the `signed-out` row).
-- A form's **API base URL** = `/udit/drafts/udit/sample-api` makes "options from the API" read
-  these sheets (e.g. Reference Endpoint `/us-states.json`). To go live, change the API base to
-  the real API.
-- Add a row to `users` to add a kind of visitor; nothing else changes.
+How a form uses it (`blocks/form-container/sample-api.js`):
+
+- **API base URL** = `/udit/drafts/udit/sample-api` (a path on this site = the sample API) and the
+  **real** endpoint, e.g. *Pre-fill from: API*, `GET /v1/profile/me`, *Saving*: `PUT /v1/profile/me`.
+- Loading returns the row of the user previewed (**Preview as** / `?as=<ID>`). Signed out = 401, like
+  the real API. Fields whose options come from the API read the option sheets.
+- Saving keeps the sent data for that user and endpoint **in this browser only**, and the next load
+  returns it merged in, so a form works end to end. Nothing is sent anywhere.
+- Add a user: a row in `v1/profile/lightweight` plus a row (same ID) in the endpoint sheets.
+- **To go live:** change the API base to the real API (`https://services.ustacoaching.com`).
+
+`users` (an earlier, flatter sample sheet) is only used by the *Coach profile (sample API)* demo.
 
 ## In the page or as a pop-up
 

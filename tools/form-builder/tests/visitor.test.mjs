@@ -68,3 +68,25 @@ test('personas from the site settings sheet: add, change, hide', async () => {
   assert.equal(v.safePlayApproved, false);
   assert.ok(v.age >= 39 && v.age <= 40);
 });
+
+test('personas from a replica of GET /v1/profile/lightweight', async () => {
+  const { personasFromSheet } = await import('../../../scripts/visitor/visitor.js');
+  const p = personasFromSheet({
+    data: [
+      { ID: 'signed-out', Label: 'Signed out', 'Signed In': 'false' },
+      {
+        ID: 'pro-plus', Label: 'Pro Plus', 'membership.status': 'ACTIVE', 'membership.packageCode': 'PRO_PLUS', safePlayStatus: 'APPROVED', dateOfBirth: '1980-05-01', isSchoolPartner: 'false',
+      },
+      {
+        ID: 'teen', Label: 'Teen', 'membership.status': '', safePlayStatus: 'NOTSTARTED', dateOfBirth: `${new Date().getFullYear() - 16}-01-01`,
+      },
+    ],
+  });
+  assert.equal(p['signed-out'].profile, null);
+  const v = visitorFromProfile(p['pro-plus'].profile);
+  assert.equal(v.package, 'PRO_PLUS');
+  assert.equal(v.safePlayApproved, true);
+  assert.equal(v.schoolPartner, false);
+  assert.equal(visitorFromProfile(p.teen.profile).under18, true);
+  assert.equal(visitorFromProfile(p.teen.profile).isMember, false);
+});

@@ -19,8 +19,9 @@
  *   Builder preview. Never active on *.aem.live or production, and never mixed with a real
  *   sign-in: with a persona no profile call is made.
  *
- * The persona list can also come from a sample users sheet in content (settings `personas-sheet`,
- * e.g. /udit/drafts/udit/sample-api/users): same columns as the personas tab.
+ * The persona list can also come from a sheet in content (settings `personas-sheet`): a replica of
+ * GET /v1/profile/lightweight (one row per user, the API's field names, e.g.
+ * /udit/drafts/udit/sample-api/v1/profile/lightweight) or a sheet with the personas tab's columns.
  *
  * Where the profile comes from: page metadata `visitor-profile-endpoint`, else the site's form
  * builder settings (/configs/form-builder.json → settings → profile-endpoint). https only.
@@ -239,6 +240,24 @@ export function personasFromSheet(json) {
     const id = cell(r, 'id').toLowerCase();
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) return;
     if (/^(false|no|0)$/i.test(cell(r, 'show'))) { out[id] = null; return; }
+    // a replica of GET /v1/profile/lightweight: the API's own field names (membership.status …)
+    const apiShaped = Object.keys(r).some((k) => k.includes('.') || ['safePlayStatus', 'dateOfBirth'].includes(k.trim()));
+    if (apiShaped) {
+      if (/^(false|no|0)$/i.test(cell(r, 'signed in'))) { out[id] = { label: cell(r, 'label') || id, profile: null }; return; }
+      const profile = {};
+      Object.entries(r).forEach(([k, v]) => {
+        const key = k.trim();
+        if (['id', 'label', 'signed in', 'show'].includes(key.toLowerCase()) || String(v ?? '').trim() === '') return;
+        const value = /^(true|false)$/i.test(String(v).trim()) ? String(v).trim().toLowerCase() === 'true' : String(v).trim();
+        const keys = key.split('.');
+        let node = profile;
+        keys.slice(0, -1).forEach((part) => { node[part] = node[part] && typeof node[part] === 'object' ? node[part] : {}; node = node[part]; });
+        node[keys[keys.length - 1]] = value;
+      });
+      if (!profile.membership) profile.membership = {};
+      out[id] = { label: cell(r, 'label') || id, profile };
+      return;
+    }
     if (!yes(cell(r, 'signed in')) && cell(r, 'signed in') !== '') {
       out[id] = { label: cell(r, 'label') || id, profile: null };
       return;

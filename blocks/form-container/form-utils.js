@@ -91,8 +91,8 @@ export function richText(value) {
       const link = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
       const bold = part.match(/^\*\*([^*]+)\*\*$/);
       const [, linkText, href] = link || [];
-      // web, site and on-page (#wizard-start) links only: never javascript: or data:
-      if (link && /^(https?:\/\/|\/|#[\w-]+$)/.test(href)) {
+      // web, site, on-page (#wizard-start) and e-mail links only: never javascript: or data:
+      if (link && /^(https?:\/\/|\/|#[\w-]+$|mailto:[^\s]+$)/.test(href)) {
         const a = document.createElement('a');
         a.href = href;
         a.textContent = linkText;
