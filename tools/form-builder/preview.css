@@ -54,6 +54,7 @@ body.fb-layout .form-container .fc-grid {
   background-image: linear-gradient(to right, rgb(20 115 230 / 8%) 0, rgb(20 115 230 / 8%) 100%);
 }
 
+/* stylelint-disable-next-line no-descending-specificity -- other elements than the earlier rule */
 body.fb-layout main .fc-grid > [data-fb-key] {
   position: relative;
   cursor: grab;

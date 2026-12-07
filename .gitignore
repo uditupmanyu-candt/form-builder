@@ -1,0 +1,18 @@
+.hlx/*
+coverage/*
+logs/*
+node_modules/*
+
+helix-importer-ui
+.DS_Store
+*.bak
+.idea
+
+# Ensure these files are tracked
+!CLAUDE.md
+!AGENTS.md
+migration-work/navigation-validation/
+migration-work/footer-validation/
+
+# local preview drafts (dev server --html-folder drafts) — not tracked in this repo
+drafts/

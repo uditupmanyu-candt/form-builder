@@ -1,0 +1,20 @@
+{
+  "name": "@uditupmanyu-candt/form-builder",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Form Builder and the form-container block for every site of the organisation (Edge Delivery Services)",
+  "scripts": {
+    "lint:js": "eslint .",
+    "lint:css": "stylelint \"blocks/**/*.css\" \"tools/**/*.css\"",
+    "lint": "npm run lint:js && npm run lint:css",
+    "lint:fix": "npm run lint:js -- --fix && npm run lint:css -- --fix"
+  },
+  "devDependencies": {
+    "@babel/eslint-parser": "7.28.6",
+    "eslint": "8.57.1",
+    "eslint-config-airbnb-base": "15.0.0",
+    "eslint-plugin-import": "2.32.0",
+    "stylelint": "17.4.0",
+    "stylelint-config-standard": "40.0.0"
+  }
+}
