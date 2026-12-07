@@ -65,7 +65,7 @@ const state = {
   config: defaultConfig(), // the site's brands, presets and settings (config.js)
   showAllSteps: false, // preview: every wizard step at once
   persona: 'signed-out', // "Preview as": the test persona the preview shows (never a real sign-in)
-  personas: {}, // scripts/visitor/personas.json
+  personas: {}, // test personas, from content (scripts/visitor/visitor.js loadPersonas)
   brand: { id: '', validators: [], loading: false }, // the open form's brand and its checks
 };
 

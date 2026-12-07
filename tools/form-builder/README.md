@@ -24,7 +24,6 @@ It works with classic Document Authoring sites (`admin.da.live`) and with AEM so
 | `folder-picker.js` | The folder browser used by New form, Save here and Open |
 | `preview.*` | The live preview frame (renders the real block) |
 | `form-library.*` | The page editor's "Forms" library panel |
-| `tests/*.test.mjs` | Unit tests: `npm run test:form-builder` |
 
 ## Site settings: `/configs/form-builder.json`
 
@@ -73,8 +72,9 @@ Document Authoring.
 
 ### `personas` tab (optional: the "Preview as" list)
 
-The built-in test personas live in `scripts/visitor/personas.json`. This tab adds personas, changes
-them (same ID) or hides them (`Show` = `false`), with no code change:
+The test personas come from content only: the users sheet named by the `personas-sheet` setting
+(here `/udit/drafts/udit/sample-api/v1/profile/lightweight`), then this tab, which adds personas,
+changes them (same ID) or hides them (`Show` = `false`), with no code change:
 
 | ID | Label | Signed In | Membership | Package | Safe Play | Age | Coach Type | School Partner | Show |
 |---|---|---|---|---|---|---|---|---|---|
@@ -231,9 +231,9 @@ Rules can read the visitor's segment as `visitor.*` (for example `visitor.isMemb
 "Show when", and **Preview as** shows the form as one of the test personas. The preview never
 uses a real sign-in.
 
-- The values come from `scripts/visitor/visitor.js` and `personas.json`. These are a **copy** of
-  `scripts/user-context.js`, which the `form` block, header and cards keep using unchanged.
-  `tests/visitor.test.mjs` fails if the two ever give different values.
+- The values come from `scripts/visitor/visitor.js`, a **copy** of the segment rules in
+  `scripts/user-context.js`, which the `form` block, header and cards keep using unchanged. If
+  the rules change in one, change them in the other too.
 - **Leave out** (`When hidden for visitor` = `leave out`): for rules that read visitor values
   only, the part is left out of the page when the visitor doesn't match, so it is not drawn,
   prefilled, checked or sent.

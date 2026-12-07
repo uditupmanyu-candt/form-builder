@@ -3,9 +3,8 @@
  * use (`visitor.isMember`, `visitor.age >= 18`, `visitor.package = PRO` …).
  *
  * This is a COPY of the logic in scripts/user-context.js, which the `form` block, header, cards
- * and wizard links keep using unchanged. Same segment rules, same personas, same `?as=` session
- * key, so a persona picked on a page applies to both. tools/form-builder/tests/visitor.test.mjs
- * fails if the two ever give different values: change both together.
+ * and wizard links keep using unchanged. Same segment rules and the same `?as=` session key: if
+ * the segment rules change in one, change them in the other too.
  *
  * - One profile call per page for form-container, made only when a form asks for visitor
  *   data AND the visitor is signed in.
@@ -14,14 +13,15 @@
  *   They are never submitted with a form (form-container enforces that).
  * - A 401 means signed out. Any other failure gives the signed-out values with `error: true`,
  *   so a slow API never tells a member to sign in.
- * - Test personas (personas.json, fake profile responses): `?as=<id>` on localhost and
+ * - Test personas (fake profile responses, from content: see below): `?as=<id>` on localhost and
  *   *.aem.page ONLY (`?as=off` clears it, kept for the browser session), or set by the Form
  *   Builder preview. Never active on *.aem.live or production, and never mixed with a real
  *   sign-in: with a persona no profile call is made.
  *
- * The persona list can also come from a sheet in content (settings `personas-sheet`): a replica of
- * GET /v1/profile/lightweight (one row per user, the API's field names, e.g.
- * /udit/drafts/udit/sample-api/v1/profile/lightweight) or a sheet with the personas tab's columns.
+ * The persona list comes from content, so authors manage it without code: the sheet named by the
+ * site settings' `personas-sheet` (a replica of GET /v1/profile/lightweight, one row per user with
+ * the API's field names, e.g. /udit/drafts/udit/sample-api/v1/profile/lightweight), then the
+ * settings sheet's `personas` tab (/configs/form-builder.json) on top.
  *
  * Where the profile comes from: page metadata `visitor-profile-endpoint`, else the site's form
  * builder settings (/configs/form-builder.json → settings → profile-endpoint). https only.
@@ -212,8 +212,6 @@ export function inFormBuilder() {
 
 const personasAllowed = () => previewAllowed() || inFormBuilder();
 
-const codeBase = () => window.hlx?.codeBasePath || '';
-
 const yes = (v) => /^(true|yes|1|x)$/i.test(String(v ?? '').trim());
 const cell = (r, ...names) => {
   const key = Object.keys(r || {}).find((k) => names.some((n) => k.trim().toLowerCase() === n));
@@ -283,26 +281,24 @@ export function personasFromSheet(json) {
 let personasPromise;
 /**
  * The test personas ({ id: { label, profile } }), loaded once, preview hosts and the Form
- * Builder only: the built-in personas.json, then the site settings sheet's `personas` tab.
+ * Builder only: the settings `personas-sheet`, then the settings sheet's `personas` tab (wins).
  */
 export function loadPersonas() {
   if (!personasAllowed()) return Promise.resolve({});
   if (!personasPromise) {
     const read = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    personasPromise = Promise.all([
-      read(`${codeBase()}/scripts/visitor/personas.json`),
-      read('/configs/form-builder.json'),
-    ]).then(async ([builtIn, settings]) => {
-      const all = { ...(builtIn?.personas || {}) };
+    personasPromise = read('/configs/form-builder.json').then(async (settings) => {
+      const all = {};
       const apply = (list) => Object.entries(list).forEach(([id, p]) => {
         if (p) all[id] = p; else delete all[id];
       });
-      apply(personasFromSheet(settings));
       // settings `personas-sheet`: a sample users sheet in content (one row per kind of visitor)
       const sheet = (settings?.settings?.data || [])
         .find((r) => String(r.key ?? r.Key).trim().toLowerCase() === 'personas-sheet');
       const path = String(sheet?.value ?? sheet?.Value ?? '').trim().replace(/\.json$/i, '');
       if (path.startsWith('/')) apply(personasFromSheet(await read(`${path}.json`)));
+      // the settings sheet's own personas tab: adds, changes (same ID) or hides (Show = false)
+      apply(personasFromSheet(settings));
       return all;
     });
   }
