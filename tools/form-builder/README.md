@@ -222,47 +222,69 @@ A **brand** is a company or site (USTA, …); a **theme** is one style of that b
 
 **Choosing:** above the preview, next to **Layout**, pick **Brand** and **Theme**. The preview
 restyles at once; Save writes the form row's `Brand` and `Theme` cells (every form in the sheet
-shares them). A form with no brand, or a brand the code doesn't have, gets the **Default** brand
-(a light card with blue accents). Older values still work: `Brand` = `usta-wizard` is brand
-`usta`, theme `usta-wizard`; `net-generation` is the Default brand.
+shares them). A form with no brand, or a brand the organisation doesn't have, gets the org's
+default brand.
 
-**Code:** one folder per brand in `blocks/form-container/brands/`, laid out like a brand repo of
-its own (so a brand can later move to a separate repo unchanged):
+### Where brands and themes are defined: the org sheet
 
-```
-brands/BRAND/brand.json        id, label, description, css?, js?, themes: [{ id, label,
-                               description, css?, js? }]  (paths relative to the folder;
-                               the first theme is the brand's default)
-brands/BRAND/brand.css         shared by every theme: --fc-* tokens on .fc-brand-BRAND
-brands/BRAND/brand.js          optional shared hooks
-brands/BRAND/themes/THEME/THEME.css|.js   the theme's own look / hooks, on
-                               .fc-theme-THEME, loaded after the brand's files
-```
+Brands and themes are **not in code**. They are defined once for the whole organisation in the
+**org sheet**: `/configs/form-builder` in the org's **settings site** (`forms-settings`), edited
+in Document Authoring like any sheet. Each site's own Form Builder sheet (`/configs/form-builder`,
+brands tab) only picks which of the org's brands its authors see (blank tab = all; the default
+brand is always offered).
 
-1. **New brand:** add its id to `BRANDS` in `brands/brands.js` (only brands listed there are ever
-   loaded, and only from that folder: a sheet names a brand and theme, never a URL), then its
-   folder with `brand.json` and `brand.css`. Set the `--fc-*` tokens from `form-container.css`:
-   colours, `--fc-radius`, `--button-border-radius`, `--fc-control-height`,
-   `--fc-control-padding`, `--fc-font-family`, and the card frame (`--fc-block-bg`,
-   `--fc-block-padding`, `--fc-block-radius`). Use the project breakpoints (768 / 1024 / 1280,
-   `min-width` only).
-2. **New theme:** add `themes/THEME/THEME.css` (and optionally `.js`) and a row to the brand's
-   `themes` in `brand.json`. No code change elsewhere.
-3. **Hooks** (`brand.js` / a theme's `.js`, default export, all optional): `onRender`,
-   `validators`, `beforeSubmit`, `afterSubmit`, `onStep`, `visitorFromProfile` (see
-   `brands.js`). A theme's hook wins over the brand's; validators are merged. A hook that throws
-   is logged and skipped. Hooks get visitor values read-only (`ctx.visitor`, plus `ctx.brand`,
-   `ctx.theme`), and a top-level `visitor` key is removed from whatever `beforeSubmit` returns.
-4. **Brand checks:** a field's **Brand check** setting (`Validator` cell) names one of the
-   validators of the form's brand and theme. It runs after the field's own checks.
-5. Add the brand to the site settings sheet (brands tab) so authors can pick it. Default is
-   always offered.
+| Tab | Columns |
+|---|---|
+| `brands` | **ID**, **Label**, Description, **Repo** (`uditupmanyu-candt/<repo>`), Ref (branch, blank = main), CSS, JS (files shared by every theme, paths from the repo root), Old IDs (older Brand values meaning this brand) |
+| `themes` | **Brand**, **ID**, **Label**, Description, CSS, JS (the theme's own files, loaded after the brand's), Old IDs (older Brand values meaning this brand + theme). The first theme of a brand is its default. |
+| `settings` | `default-brand` = the brand of a form with none |
 
-Brands now: **Default** (theme `default`: light card, blue accents, rounder controls; checks
-`usta-number` and `not-in-past`) and **USTA** (themes `usta-normal`, the site's own dark look,
-and `usta-wizard`, the ustacoaching.com multi-step pop-up: white card, "QUESTION 1 / 3",
-uppercase step titles, black-bordered answer cards that turn lime, Back · square dots · Next as
-text buttons. Use it with the wizard's **Progress** = "Counter on top, dots at the bottom").
+Today both brands keep their files in this repo:
+
+| Brand | Repo | CSS / JS | Themes |
+|---|---|---|---|
+| `default` (Old IDs `net-generation`) | `uditupmanyu-candt/coaching-usta` | `blocks/form-container/brands/default/brand.css`, `brand.js` (checks `usta-number`, `not-in-past`) | `default` |
+| `usta` | `uditupmanyu-candt/coaching-usta` | `blocks/form-container/brands/usta/brand.css` | `usta-normal`; `usta-wizard` (`…/usta/themes/usta-wizard/usta-wizard.css`, Old IDs `usta-wizard`) |
+
+**What the code still decides** (on purpose, `blocks/form-container/brands/brands.js`): where the
+org sheet is (`ORG_SETTINGS`), and that files only ever load from repos of this organisation
+(`ORG`), served by Edge Delivery: `https://<Ref>--<repo>--uditupmanyu-candt.aem.live/<path>`
+(`.aem.page` on preview pages). A file of this site's own repo loads from the page's own code (so
+a branch preview uses its branch's files). A brand's JS runs on every page that uses it: keep
+editing the org sheet, and pushing to brand repos, to trusted people. On `localhost` the org
+sheet is read from the local copy `/configs/form-builder-org.json`.
+
+### Adding a theme or a brand
+
+- **New theme:** push its CSS (and optional JS) to the brand's repo, styled on
+  `.form-container.fc-theme-<theme>`, then add a row to the org sheet's `themes` tab and preview
+  (and publish) the sheet. No change in this repo.
+- **New brand in its own repo:** create the repo in the organisation, connect it to Edge Delivery
+  (AEM Code Sync), push its `brand.css` (tokens on `.form-container.fc-brand-<brand>`) and themes,
+  then add a `brands` row (Repo = `uditupmanyu-candt/<repo>`) and its `themes` rows. If the brand
+  has JS, its site must allow the other sites to load scripts from it (see below).
+- **Tokens** a brand or theme sets (from `form-container.css`): colours, `--fc-radius`,
+  `--button-border-radius`, `--fc-control-height`, `--fc-control-padding`, `--fc-font-family`,
+  and the card frame (`--fc-block-bg`, `--fc-block-padding`, `--fc-block-radius`). Use the project
+  breakpoints (768 / 1024 / 1280, `min-width` only).
+- **Hooks** (a brand's or theme's JS, default export, all optional): `onRender`, `validators`,
+  `beforeSubmit`, `afterSubmit`, `onStep`, `visitorFromProfile`. A theme's hook wins over the
+  brand's; validators are merged. A hook that throws is logged and skipped. **Brand checks:** a
+  field's Brand check (`Validator` cell) names one of these validators.
+
+### One-time setup of the settings site (org admin)
+
+1. Create the site `uditupmanyu-candt/forms-settings` (content only; it can use this repo's code
+   or any). Its content holds just `/configs/form-builder` with the `brands`, `themes` and
+   `settings` tabs (start from this repo's local copy `content/configs/form-builder-org.json`).
+2. **Preview and publish** that sheet: preview pages read the settings site's preview, live
+   pages its live copy.
+3. Let the other sites read it: on the settings site, send `Access-Control-Allow-Origin` for
+   `/configs/form-builder.json` (the organisation's sites and the production domain). The same is
+   needed on a brand repo's site for brands with JS (CSS loads without it).
+
+Until the settings site exists, forms on Edge Delivery show the block's own look and Form Builder
+says the org sheet can't be read; locally everything works from the local copy.
 
 ## Visitor data
 

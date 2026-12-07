@@ -63,7 +63,7 @@ import {
 import { getToken, markSignedOut } from '../../scripts/visitor/auth.js';
 import { loadCSS } from '../../scripts/aem.js';
 import {
-  brandAssets, loadManifest, mergeHooks, resolveBrand,
+  brandAssets, loadOrgBrands, mergeHooks, resolveBrand,
 } from './brands/brands.js';
 import { isSampleApi, sampleGet, sampleSave } from './sample-api.js';
 
@@ -83,21 +83,22 @@ const previewHost = () => {
 
 /**
  * The form's brand and theme (the `Brand` / `Theme` cells of its first form row): the brand's
- * and the theme's CSS and optional hooks (brands/brands.js). No brand, or one this code doesn't
- * have = the default brand.
+ * and the theme's CSS and optional hooks, as the org sheet defines them (brands/brands.js).
+ * No brand, or one the org doesn't have = the org's default brand.
  */
 async function loadBrand(workbook) {
   const rows = sheetRows(workbook, 'form-container').filter((r) => text(r.ID));
   const ids = new Set(rows.map((r) => text(r.ID)));
   const first = rows.find((r) => !text(r.Parent) || !ids.has(text(r.Parent)));
+  const org = await loadOrgBrands();
   const {
     brand, theme, asked, unknown,
-  } = resolveBrand(first?.Brand, first?.Theme);
+  } = resolveBrand(org, first?.Brand, first?.Theme);
   // eslint-disable-next-line no-console
-  if (unknown) console.warn(`form-container: no brand "${asked}" in this code, using "${brand}"`);
-  const manifest = await loadManifest(brand);
-  if (!manifest) return { id: '', theme: '', hooks: {} };
-  const files = brandAssets(manifest, theme);
+  if (unknown) console.warn(`form-container: no brand "${asked}" in the org sheet, using "${brand}"`);
+  const def = org.brands.get(brand);
+  if (!def) return { id: '', theme: '', hooks: {} };
+  const files = brandAssets(def, theme);
   const [mods] = await Promise.all([
     Promise.all(files.js.map((src) => import(src).then((m) => m.default || {}).catch(() => ({})))),
     Promise.all(files.css.map((href) => loadCSS(href).catch(() => {}))),

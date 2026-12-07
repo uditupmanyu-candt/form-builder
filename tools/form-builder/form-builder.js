@@ -25,7 +25,7 @@ import {
 } from './rules.js';
 import { loadPersonas } from '../../scripts/visitor/visitor.js';
 import {
-  ALIASES, BRANDS, DEFAULT_BRAND, brandAssets, loadManifest, mergeHooks, resolveBrand,
+  brandAssets, loadOrgBrands, mergeHooks, orgSheetUrl, resolveBrand,
 } from '../../blocks/form-container/brands/brands.js';
 import { NUMBER_OPS } from '../../blocks/form-container/conditions.js';
 import { normaliseOptions } from '../../blocks/form-container/form-utils.js';
@@ -70,6 +70,7 @@ const state = {
   persona: 'signed-out', // "Preview as": the test persona the preview shows (never a real sign-in)
   personas: {}, // test personas, from content (scripts/visitor/visitor.js loadPersonas)
   brand: { id: '', validators: [], loading: false }, // the open form's brand and its checks
+  orgBrands: null, // the organisation's brand sheet (brands.js loadOrgBrands)
 };
 
 /* ------------------------------------------------------------------------------------ */
@@ -185,29 +186,40 @@ function loadSource(url) {
 }
 
 /**
- * The open form's brand and theme (blocks/form-container/brands): the themes to offer in the
- * top bar, and the brand checks (validators) its code has. Reloaded when either changes.
+ * The open form's brand and theme, as the org sheet defines them (blocks/form-container/brands):
+ * the themes to offer in the top bar, and the brand checks (validators) its files have.
+ * Reloaded when either changes.
  */
 function refreshBrand() {
   const raw = state.wb ? brandOf(state.wb) : '';
   const rawTheme = state.wb ? themeOf(state.wb) : '';
-  const want = resolveBrand(raw, rawTheme);
   const sig = `${raw}|${rawTheme}`;
   if (sig === state.brand.sig) return;
-  const keepThemes = state.brand.id === want.brand ? state.brand.themes : [];
   state.brand = {
-    ...want, sig, id: want.brand, themes: keepThemes, validators: [], loading: true,
+    ...state.brand, sig, validators: [], loading: true,
   };
-  loadManifest(want.brand).then(async (manifest) => {
+  loadOrgBrands().then(async (org) => {
     if (state.brand.sig !== sig) return;
-    if (!manifest) { state.brand.loading = false; return; }
-    const files = brandAssets(manifest, want.theme);
+    const want = resolveBrand(org, raw, rawTheme);
+    const def = org.brands.get(want.brand);
+    state.orgBrands = org;
+    if (!def) {
+      Object.assign(state.brand, {
+        ...want, id: '', themes: [], loading: false,
+      });
+      runChecks();
+      renderBrandPicker();
+      return;
+    }
+    const files = brandAssets(def, want.theme);
     const hooksOf = (src) => import(src).then((m) => m.default || {}).catch(() => ({}));
     const mods = await Promise.all(files.js.map(hooksOf));
     if (state.brand.sig !== sig) return;
     Object.assign(state.brand, {
-      manifest,
-      themes: manifest.themes,
+      ...want,
+      id: want.brand,
+      def,
+      themes: def.themes,
       theme: files.theme,
       validators: Object.keys(mergeHooks(mods).validators || {}),
       loading: false,
@@ -219,21 +231,20 @@ function refreshBrand() {
   });
 }
 
-/** The brands authors can pick: the site settings' brands tab (old ids mapped), Default first. */
+/**
+ * The brands authors can pick: the org sheet's brands, limited to the site sheet's brands tab
+ * when it lists any (old ids mapped); the org's default brand is always offered, first.
+ */
 function brandChoices() {
-  const seen = new Set();
-  const list = [[DEFAULT_BRAND, BRANDS[DEFAULT_BRAND].label]];
-  seen.add(DEFAULT_BRAND);
-  const fromSheet = state.config.brands.length
-    ? state.config.brands.map((b) => [b.id, b.label])
-    : Object.entries(BRANDS).map(([id, b]) => [id, b.label]);
-  fromSheet.forEach(([id, label]) => {
-    const real = ALIASES[id]?.brand || id;
-    if (seen.has(real) || !Object.hasOwn(BRANDS, real)) return;
-    seen.add(real);
-    list.push([real, real === id ? label : BRANDS[real].label]);
-  });
-  return list;
+  const org = state.orgBrands;
+  if (!org) return [];
+  const real = (id) => (org.brands.has(id) ? id : org.aliases.get(id)?.brand || '');
+  const allowed = state.config.brands.length
+    ? new Set(state.config.brands.map((b) => real(b.id)).filter(Boolean)) : null;
+  const ids = [...org.brands.keys()]
+    .filter((id) => id === org.defaultBrand || !allowed || allowed.has(id))
+    .sort((a, b) => (a === org.defaultBrand ? -1 : 0) - (b === org.defaultBrand ? -1 : 0));
+  return ids.map((id) => [id, org.brands.get(id).label]);
 }
 
 /** Brand + Theme pickers (top bar, next to Layout): the look of every form in this sheet. */
@@ -259,7 +270,7 @@ function renderBrandPicker() {
     h('label', { htmlFor: brandId }, 'Brand'),
     h('select', {
       id: brandId,
-      title: BRANDS[b.id] ? (b.manifest?.description || '') : '',
+      title: b.def?.description || '',
       onchange: (e) => {
         if (e.target.value.startsWith('unknown:')) return;
         edit(() => { setBrand(state.wb, e.target.value, ''); return true; }, { settings: true });
@@ -317,14 +328,22 @@ function brandProblems() {
   const {
     id, validators, loading, unknown, asked, themes,
   } = state.brand;
-  if (form && unknown) {
+  const org = state.orgBrands;
+  if (form && org && !org.found) {
     problems.push({
       key: form.key,
       level: 'warn',
-      message: `There is no brand "${asked}" in the code (blocks/form-container/brands): the form shows the Default look. Pick a brand above the preview.`,
+      message: `The organisation's brand sheet (${orgSheetUrl()}) can't be read, so forms show the block's own look.`,
     });
-  } else if (form && id && id !== DEFAULT_BRAND && state.config.brands.length
-    && !state.config.brands.some((c) => (ALIASES[c.id]?.brand || c.id) === id)) {
+  } else if (form && unknown) {
+    problems.push({
+      key: form.key,
+      level: 'warn',
+      message: `There is no brand "${asked}" in the organisation's brand sheet: the form shows the default brand. Pick a brand above the preview.`,
+    });
+  } else if (form && org && id && id !== org.defaultBrand && state.config.brands.length
+    && !state.config.brands.some((c) => (org.brands.has(c.id)
+      ? c.id : org.aliases.get(c.id)?.brand) === id)) {
     problems.push({ key: form.key, level: 'warn', message: `The brand "${id}" is not in this site's settings, so authors can't pick it.` });
   }
   const askedTheme = state.wb ? themeOf(state.wb) : '';
