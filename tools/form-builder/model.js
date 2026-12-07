@@ -525,13 +525,25 @@ export function formRows(wb) {
 /** The brand of a workbook: its first form's `Brand` cell ('' = no brand). */
 export const brandOf = (wb) => text(formRows(wb)[0]?.Brand).toLowerCase();
 
-/** Set the brand on every top-level form of a workbook (adds the Brand column if needed). */
-export function setBrand(wb, brand) {
+export const themeOf = (wb) => text(formRows(wb)[0]?.Theme).toLowerCase();
+
+/** Set a cell on every top-level form of a workbook (adds the column to every row if needed). */
+function setFormCell(wb, col, value) {
   const forms = formRows(wb);
   if (!forms.length) return;
-  const all = rows(wb, 'form-container');
-  all.forEach((r) => { if (!('Brand' in r)) r.Brand = ''; }); // keep the tab rectangular
-  forms.forEach((r) => { r.Brand = text(brand).toLowerCase(); });
+  rows(wb, 'form-container').forEach((r) => { if (!(col in r)) r[col] = ''; }); // rectangular
+  forms.forEach((r) => { r[col] = text(value).toLowerCase(); });
+}
+
+/** Set the brand on every top-level form (and its theme: '' = the brand's first). */
+export function setBrand(wb, brand, theme) {
+  setFormCell(wb, 'Brand', brand);
+  if (theme !== undefined) setFormCell(wb, 'Theme', theme);
+}
+
+/** Set the theme (of the brand already set) on every top-level form. */
+export function setTheme(wb, theme) {
+  setFormCell(wb, 'Theme', theme);
 }
 
 /**

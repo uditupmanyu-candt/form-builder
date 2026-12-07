@@ -409,8 +409,9 @@ textarea {
 
 .fb-preview-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 6px 4px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--fb-line);
 }
@@ -1150,4 +1151,22 @@ textarea {
   min-width: 32px;
   min-height: 32px;
   padding: 2px 8px;
+}
+
+/* Brand + Theme pickers (top bar, next to Layout) */
+.fb-brand-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 8px;
+}
+
+.fb-brand-picker label {
+  font-size: 13px;
+}
+
+.fb-brand-picker select {
+  min-height: 28px;
+  max-width: 180px;
+  font: inherit;
 }

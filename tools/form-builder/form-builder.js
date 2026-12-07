@@ -16,7 +16,7 @@ import {
 import {
   BREAKPOINTS, addNode, brandOf, buildTree, columnsOf, camelCase, duplicateNode, effectiveLayout,
   fromStarter, gridColumns, keyOf, moveNode, nudgeNode, removeNode, renderMap, sameContent,
-  serialize, setBrand, setLayout, text,
+  serialize, setBrand, setLayout, text, themeOf,
 } from './model.js';
 import {
   checkRules, dataName, dependents, descendants, formOf, isVisitorName, operatorsFor, parseRule,
@@ -24,7 +24,9 @@ import {
   writeRule,
 } from './rules.js';
 import { loadPersonas } from '../../scripts/visitor/visitor.js';
-import { BRANDS, brandFiles } from '../../blocks/form-container/brands/brands.js';
+import {
+  ALIASES, BRANDS, DEFAULT_BRAND, brandAssets, loadManifest, mergeHooks, resolveBrand,
+} from '../../blocks/form-container/brands/brands.js';
 import { NUMBER_OPS } from '../../blocks/form-container/conditions.js';
 import { normaliseOptions } from '../../blocks/form-container/form-utils.js';
 import {
@@ -182,21 +184,100 @@ function loadSource(url) {
   }).catch(() => sourceOptions.set(url, []));
 }
 
-/** Load the open form's brand checks (validators) from its code, when the brand changes. */
+/**
+ * The open form's brand and theme (blocks/form-container/brands): the themes to offer in the
+ * top bar, and the brand checks (validators) its code has. Reloaded when either changes.
+ */
 function refreshBrand() {
-  const id = state.wb ? brandOf(state.wb) : '';
-  if (id === state.brand.id && !state.brand.loading) return;
-  state.brand = { id, validators: [], loading: false };
-  const files = brandFiles(id);
-  if (!files?.js) return;
-  state.brand.loading = true;
-  import(files.js).then((m) => {
-    if (state.brand.id !== id) return;
-    state.brand = { id, validators: Object.keys(m.default?.validators || {}), loading: false };
+  const raw = state.wb ? brandOf(state.wb) : '';
+  const rawTheme = state.wb ? themeOf(state.wb) : '';
+  const want = resolveBrand(raw, rawTheme);
+  const sig = `${raw}|${rawTheme}`;
+  if (sig === state.brand.sig) return;
+  const keepThemes = state.brand.id === want.brand ? state.brand.themes : [];
+  state.brand = {
+    ...want, sig, id: want.brand, themes: keepThemes, validators: [], loading: true,
+  };
+  loadManifest(want.brand).then(async (manifest) => {
+    if (state.brand.sig !== sig) return;
+    if (!manifest) { state.brand.loading = false; return; }
+    const files = brandAssets(manifest, want.theme);
+    const hooksOf = (src) => import(src).then((m) => m.default || {}).catch(() => ({}));
+    const mods = await Promise.all(files.js.map(hooksOf));
+    if (state.brand.sig !== sig) return;
+    Object.assign(state.brand, {
+      manifest,
+      themes: manifest.themes,
+      theme: files.theme,
+      validators: Object.keys(mergeHooks(mods).validators || {}),
+      loading: false,
+    });
     runChecks();
     renderOutline();
     renderSettings();
-  }).catch(() => { state.brand.loading = false; });
+    renderBrandPicker();
+  });
+}
+
+/** The brands authors can pick: the site settings' brands tab (old ids mapped), Default first. */
+function brandChoices() {
+  const seen = new Set();
+  const list = [[DEFAULT_BRAND, BRANDS[DEFAULT_BRAND].label]];
+  seen.add(DEFAULT_BRAND);
+  const fromSheet = state.config.brands.length
+    ? state.config.brands.map((b) => [b.id, b.label])
+    : Object.entries(BRANDS).map(([id, b]) => [id, b.label]);
+  fromSheet.forEach(([id, label]) => {
+    const real = ALIASES[id]?.brand || id;
+    if (seen.has(real) || !Object.hasOwn(BRANDS, real)) return;
+    seen.add(real);
+    list.push([real, real === id ? label : BRANDS[real].label]);
+  });
+  return list;
+}
+
+/** Brand + Theme pickers (top bar, next to Layout): the look of every form in this sheet. */
+function topBrandPicker() {
+  ui.brandBox = h('span', { class: 'fb-brand-picker' });
+  renderBrandPicker();
+  return ui.brandBox;
+}
+
+function renderBrandPicker() {
+  const box = ui?.brandBox;
+  if (!box) return;
+  box.textContent = '';
+  if (!state.wb) return;
+  const b = state.brand;
+  const brandId = nextId('fb-brand');
+  const themeId = nextId('fb-theme');
+  const brands = brandChoices();
+  if (b.unknown) brands.push([`unknown:${b.asked}`, `${b.asked} (not in the code: Default look)`]);
+  const current = b.unknown ? `unknown:${b.asked}` : b.id;
+  const themes = b.themes?.length ? b.themes : [{ id: b.theme || '', label: '…' }];
+  box.append(
+    h('label', { htmlFor: brandId }, 'Brand'),
+    h('select', {
+      id: brandId,
+      title: BRANDS[b.id] ? (b.manifest?.description || '') : '',
+      onchange: (e) => {
+        if (e.target.value.startsWith('unknown:')) return;
+        edit(() => { setBrand(state.wb, e.target.value, ''); return true; }, { settings: true });
+        renderBrandPicker();
+      },
+    }, brands.map(([v, l]) => h('option', { value: v, selected: v === current }, l))),
+    h('label', { htmlFor: themeId }, 'Theme'),
+    h('select', {
+      id: themeId,
+      disabled: b.loading && !b.themes?.length,
+      title: themes.find((t) => t.id === b.theme)?.description || '',
+      onchange: (e) => {
+        // an old value (e.g. Brand = usta-wizard) is written out as brand + theme
+        edit(() => { setBrand(state.wb, b.id, e.target.value); return true; }, { settings: true });
+        renderBrandPicker();
+      },
+    }, themes.map((t) => h('option', { value: t.id, selected: t.id === b.theme }, t.label))),
+  );
 }
 
 /** Sub-forms: whether each Source is a readable form ('ok' | 'missing' | 'not-form' | null). */
@@ -233,12 +314,24 @@ function includeProblems() {
 function brandProblems() {
   const problems = [];
   const form = state.tree.forms[0];
-  const { id, validators, loading } = state.brand;
-  if (form && id) {
-    if (!brandFiles(id)) problems.push({ key: form.key, level: 'error', message: `There is no brand "${id}" in the code (blocks/form-container/brands): the form shows the site's own look.` });
-    else if (state.config.brands.length && !state.config.brands.some((b) => b.id === id)) {
-      problems.push({ key: form.key, level: 'warn', message: `The brand "${id}" is not in this site's settings, so authors can't pick it.` });
-    }
+  const {
+    id, validators, loading, unknown, asked, themes,
+  } = state.brand;
+  if (form && unknown) {
+    problems.push({
+      key: form.key,
+      level: 'warn',
+      message: `There is no brand "${asked}" in the code (blocks/form-container/brands): the form shows the Default look. Pick a brand above the preview.`,
+    });
+  } else if (form && id && id !== DEFAULT_BRAND && state.config.brands.length
+    && !state.config.brands.some((c) => (ALIASES[c.id]?.brand || c.id) === id)) {
+    problems.push({ key: form.key, level: 'warn', message: `The brand "${id}" is not in this site's settings, so authors can't pick it.` });
+  }
+  const askedTheme = state.wb ? themeOf(state.wb) : '';
+  const noTheme = askedTheme && !loading && themes?.length
+    && !themes.some((t) => t.id === askedTheme);
+  if (form && noTheme) {
+    problems.push({ key: form.key, level: 'warn', message: `The brand "${id}" has no theme "${askedTheme}": the form uses its first theme.` });
   }
   state.tree.nodes.forEach((n) => {
     const check = text(n.row?.Validator);
@@ -350,7 +443,7 @@ function buildShell() {
         sendLayout();
         renderLayoutBar();
       },
-    }, 'Layout'), h('label', { class: 'fb-check' }, h('input', {
+    }, 'Layout'), topBrandPicker(), h('label', { class: 'fb-check' }, h('input', {
       type: 'checkbox',
       checked: state.showHidden,
       onchange: (e) => { state.showHidden = e.target.checked; sendShowHidden(); },
@@ -490,7 +583,6 @@ function renderToolbar() {
     }, 'Open a form'),
     state.path ? h('span', { class: 'fb-path', title: 'The open form' }, `${state.path}.json`) : null,
     state.isNew ? h('span', { class: 'fb-badge fb-new' }, 'New: not saved yet') : null,
-    state.brand.id ? h('span', { class: 'fb-badge', title: 'This form\'s brand' }, `Brand: ${state.config.brands.find((b) => b.id === state.brand.id)?.label || BRANDS[state.brand.id]?.label || state.brand.id}`) : null,
     h('span', { class: 'fb-dirty' }, state.wb && dirty && !state.isNew ? '● Unsaved changes' : ''),
     h('span', { class: 'fb-spacer' }),
     h('span', { class: 'fb-status', role: 'status' }),
@@ -1484,24 +1576,6 @@ function control(row, f, node) {
       return wrap(h('input', {
         type: 'number', id, value, min: f.min, max: f.max, placeholder: f.placeholder, 'aria-describedby': described, oninput: onText,
       }));
-    case 'brand': {
-      const brands = state.config.brands.length
-        ? state.config.brands.map((b) => [b.id, b.label])
-        : Object.entries(BRANDS).map(([v, b]) => [v, b.label]);
-      const opts = [['', 'No brand (site styles)'], ...brands];
-      if (value && !opts.some(([v]) => v === value.toLowerCase())) opts.push([value, `${value} (unknown brand)`]);
-      return wrap(h('select', {
-        id,
-        'aria-describedby': described,
-        dataset: { col: f.col },
-        onchange: (e) => {
-          state.typing = false;
-          snapshot();
-          setBrand(state.wb, e.target.value); // every form in the sheet shares the brand
-          changed({ settings: true });
-        },
-      }, opts.map(([v, l]) => h('option', { value: v, selected: v === value.toLowerCase() }, l))));
-    }
     case 'api-picker': {
       // the APIs a button can trigger: the settings sheet's apis tab
       const apis = state.config.apis || [];

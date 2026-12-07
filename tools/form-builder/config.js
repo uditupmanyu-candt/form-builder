@@ -7,8 +7,8 @@
  * default folder.
  *
  *   brands    ID | Label | Description | Default Folder
- *             ID = lowercase letters, digits and dashes. The brand's CSS / JS live in the CODE
- *             repo at blocks/form-container/brands/<id>/<id>.css|.js (never a URL from a sheet).
+ *             ID = lowercase letters, digits and dashes. The brand and its themes live in the
+ *             CODE repo at blocks/form-container/brands/<id>/ (never a URL from a sheet).
  *   presets   ID | Label | Description | Source | Brands | Order
  *             Source = the path of a form sheet in content (/forms/presets/coach-signup), or
  *             `starter:blank` for the empty form. Brands = blank (all) or `brand-a, brand-b`.

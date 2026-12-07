@@ -1,5 +1,5 @@
 /*
- * Brand: Net Generation — sample hooks (see ../brands.js for the contract).
+ * Brand: Default (was Net Generation) — sample hooks (see ../brands.js for the contract).
  * Validators are referenced from a field's `Validator` cell, e.g. `usta-number`.
  */
 export default {

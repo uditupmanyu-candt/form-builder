@@ -1,9 +1,11 @@
 /* form-container — shared frame for all form components (components/*.css hold the rest) */
 
 /* All values the block and its components need are defined here, mapped to this site's
-   dark theme (styles/styles.css). A brand (brands/<id>/<id>.css) restyles a form by
-   setting these tokens on `.form-container .fc-brand-<id>`. Nothing relies on tokens from other blocks: the `form`
-   block's CSS redefines --border-color on :root and styles `main .form-container`
+   dark theme (styles/styles.css). A brand (brands/<brand>/brand.css) and its theme
+   (themes/<theme>/<theme>.css) restyle a form by setting these tokens on
+   `.form-container.fc-brand-<brand>` / `.fc-theme-<theme>` (see brands/brands.js).
+   Nothing relies on tokens from other blocks: the `form` block's CSS redefines
+   --border-color on :root and styles `main .form-container`
    (its own section class), so neither may leak in. */
 .form-container {
   --gap-xs: 4px;

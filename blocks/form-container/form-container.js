@@ -62,7 +62,9 @@ import {
 } from './form-utils.js';
 import { getToken, markSignedOut } from '../../scripts/visitor/auth.js';
 import { loadCSS } from '../../scripts/aem.js';
-import { brandFiles } from './brands/brands.js';
+import {
+  brandAssets, loadManifest, mergeHooks, resolveBrand,
+} from './brands/brands.js';
 import { isSampleApi, sampleGet, sampleSave } from './sample-api.js';
 
 const COMPONENTS = ['form-text', 'form-dropdown', 'form-options', 'form-date', 'form-button'];
@@ -80,21 +82,27 @@ const previewHost = () => {
 };
 
 /**
- * The form's brand (the `Brand` cell of its first form row): its CSS and optional hooks, loaded
- * only for brands registered in brands/brands.js. Blank / unknown = the site's own look.
+ * The form's brand and theme (the `Brand` / `Theme` cells of its first form row): the brand's
+ * and the theme's CSS and optional hooks (brands/brands.js). No brand, or one this code doesn't
+ * have = the default brand.
  */
 async function loadBrand(workbook) {
   const rows = sheetRows(workbook, 'form-container').filter((r) => text(r.ID));
   const ids = new Set(rows.map((r) => text(r.ID)));
   const first = rows.find((r) => !text(r.Parent) || !ids.has(text(r.Parent)));
-  const id = text(first?.Brand).toLowerCase();
-  const files = brandFiles(id);
-  if (!files) return { id: '', hooks: {} };
-  const [hooks] = await Promise.all([
-    files.js ? import(files.js).then((m) => m.default || {}).catch(() => ({})) : {},
-    loadCSS(files.css).catch(() => {}),
+  const {
+    brand, theme, asked, unknown,
+  } = resolveBrand(first?.Brand, first?.Theme);
+  // eslint-disable-next-line no-console
+  if (unknown) console.warn(`form-container: no brand "${asked}" in this code, using "${brand}"`);
+  const manifest = await loadManifest(brand);
+  if (!manifest) return { id: '', theme: '', hooks: {} };
+  const files = brandAssets(manifest, theme);
+  const [mods] = await Promise.all([
+    Promise.all(files.js.map((src) => import(src).then((m) => m.default || {}).catch(() => ({})))),
+    Promise.all(files.css.map((href) => loadCSS(href).catch(() => {}))),
   ]);
-  return { id, hooks };
+  return { id: brand, theme: files.theme, hooks: mergeHooks(mods) };
 }
 
 /** Run a brand hook; a hook that throws is logged and skipped, never breaks the form. */
@@ -260,6 +268,7 @@ export default async function decorate(block) {
   /* ---- brand (look + optional hooks) ---- */
   const brand = await loadBrand(workbook);
   if (brand.id) block.classList.add(`fc-brand-${brand.id}`);
+  if (brand.theme) block.classList.add(`fc-theme-${brand.theme}`);
 
   /* ---- visitor (only when a rule reads it, or a persona may be active) ---- */
   const usesVisitor = RULE_TABS.some((t) => sheetRows(workbook, t)
@@ -273,7 +282,9 @@ export default async function decorate(block) {
     visitor = await getVisitor({ provider });
     persona = (await visitorSource()).persona;
   }
-  const hookCtx = Object.freeze({ brand: brand.id, visitor, persona: !!persona });
+  const hookCtx = Object.freeze({
+    brand: brand.id, theme: brand.theme, visitor, persona: !!persona,
+  });
   const visitorValue = (name) => visitor?.[name.slice(VISITOR.length)];
   const visitorOnly = (row) => {
     const names = conditionNames(row.Conditions);

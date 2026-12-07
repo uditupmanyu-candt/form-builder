@@ -1,7 +1,0 @@
-/* Brand: USTA — the site's own dark theme with lime accents (the form-container defaults).
-   Listed as a brand so authors can pick it explicitly; it only restates the defaults. */
-.form-container.fc-brand-usta {
-  --fc-accent: var(--usta-lime, #cfff05);
-  --fc-on-accent: #000;
-  --fc-radius: 4px;
-}

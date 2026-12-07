@@ -41,7 +41,7 @@ Document Authoring.
 | `net-generation` | Net Generation | Bright, rounded, playful | `/forms/net-generation` |
 
 - **ID**: lowercase letters, digits and dashes. The brand's look and behaviour live in the code
-  repo at `blocks/form-container/brands/<id>/<id>.css` and (optional) `<id>.js`. A sheet can
+  repo at `blocks/form-container/brands/<id>/` (see Brands and themes). A sheet can
   never point at CSS or JS somewhere else.
 - **Default Folder**: where new forms for this brand go first.
 
@@ -215,35 +215,54 @@ onboarding, join, Coach profile (sample API), wizard, member-only, contact, regi
 each shown by a page in `/udit/drafts/udit/form-demos/` (index at the folder). They are ordinary
 content: edit them in Document Authoring, preview them like any page.
 
-## Brands
+## Brands and themes
 
-A brand is a look (CSS) and, optionally, behaviour (JS) for forms. The **code** side lives in
-`blocks/form-container/brands/`, and the site settings sheet decides which brands authors can
-pick (`brands` tab). A form picks its brand in the form settings (**Brand**, saved in the
-form row's `Brand` cell). A blank brand gives the site's own look, as before.
+A **brand** is a company or site (USTA, …); a **theme** is one style of that brand (USTA →
+`usta-normal`, `usta-wizard`). A theme is a look (CSS) and, optionally, behaviour (JS).
 
-1. Add the brand to `blocks/form-container/brands/brands.js` (`BRANDS`). Only brands listed
-   there are ever loaded, and only from that folder: a sheet can name a brand, never a URL.
-2. Add `brands/<id>/<id>.css`. Set the `--fc-*` tokens from `form-container.css` on
-   `.form-container.fc-brand-<id>`: colours, `--fc-radius`, `--button-border-radius`,
-   `--fc-control-height`, `--fc-control-padding`, `--fc-font-family`, and the card frame
-   (`--fc-block-bg`, `--fc-block-padding`, `--fc-block-radius`). Use the project breakpoints
-   (768 / 1024 / 1280, `min-width` only).
-3. Optional: `brands/<id>/<id>.js` (set `script: true` in `BRANDS`). Its default export is a set
-   of hooks, all optional: `onRender`, `validators`, `beforeSubmit`, `afterSubmit`, `onStep`
-   and `visitorFromProfile` (see the comment in `brands.js`). A hook that throws is logged and
-   skipped. Hooks get visitor values read-only (`ctx.visitor`), and a top-level `visitor` key
-   is removed from whatever `beforeSubmit` returns.
+**Choosing:** above the preview, next to **Layout**, pick **Brand** and **Theme**. The preview
+restyles at once; Save writes the form row's `Brand` and `Theme` cells (every form in the sheet
+shares them). A form with no brand, or a brand the code doesn't have, gets the **Default** brand
+(a light card with blue accents). Older values still work: `Brand` = `usta-wizard` is brand
+`usta`, theme `usta-wizard`; `net-generation` is the Default brand.
+
+**Code:** one folder per brand in `blocks/form-container/brands/`, laid out like a brand repo of
+its own (so a brand can later move to a separate repo unchanged):
+
+```
+brands/BRAND/brand.json        id, label, description, css?, js?, themes: [{ id, label,
+                               description, css?, js? }]  (paths relative to the folder;
+                               the first theme is the brand's default)
+brands/BRAND/brand.css         shared by every theme: --fc-* tokens on .fc-brand-BRAND
+brands/BRAND/brand.js          optional shared hooks
+brands/BRAND/themes/THEME/THEME.css|.js   the theme's own look / hooks, on
+                               .fc-theme-THEME, loaded after the brand's files
+```
+
+1. **New brand:** add its id to `BRANDS` in `brands/brands.js` (only brands listed there are ever
+   loaded, and only from that folder: a sheet names a brand and theme, never a URL), then its
+   folder with `brand.json` and `brand.css`. Set the `--fc-*` tokens from `form-container.css`:
+   colours, `--fc-radius`, `--button-border-radius`, `--fc-control-height`,
+   `--fc-control-padding`, `--fc-font-family`, and the card frame (`--fc-block-bg`,
+   `--fc-block-padding`, `--fc-block-radius`). Use the project breakpoints (768 / 1024 / 1280,
+   `min-width` only).
+2. **New theme:** add `themes/THEME/THEME.css` (and optionally `.js`) and a row to the brand's
+   `themes` in `brand.json`. No code change elsewhere.
+3. **Hooks** (`brand.js` / a theme's `.js`, default export, all optional): `onRender`,
+   `validators`, `beforeSubmit`, `afterSubmit`, `onStep`, `visitorFromProfile` (see
+   `brands.js`). A theme's hook wins over the brand's; validators are merged. A hook that throws
+   is logged and skipped. Hooks get visitor values read-only (`ctx.visitor`, plus `ctx.brand`,
+   `ctx.theme`), and a top-level `visitor` key is removed from whatever `beforeSubmit` returns.
 4. **Brand checks:** a field's **Brand check** setting (`Validator` cell) names one of the
-   brand's `validators`. It runs after the field's own checks.
-5. Add the brand to the site settings sheet so authors can pick it.
+   validators of the form's brand and theme. It runs after the field's own checks.
+5. Add the brand to the site settings sheet (brands tab) so authors can pick it. Default is
+   always offered.
 
-Sample brands: `usta` (the site's own look), `net-generation` (light card, blue accents,
-checks `usta-number` and `not-in-past`) and `usta-wizard`: the ustacoaching.com multi-step pop-up
-(white card, "QUESTION 1 / 3", uppercase step titles, black-bordered answer cards that turn lime,
-group boxes, Back · square dots · Next as text buttons with the source arrow). Use it with the
-wizard's **Progress** = "Counter on top, dots at the bottom (ustacoaching.com)". The three USTA
-demo forms use it.
+Brands now: **Default** (theme `default`: light card, blue accents, rounder controls; checks
+`usta-number` and `not-in-past`) and **USTA** (themes `usta-normal`, the site's own dark look,
+and `usta-wizard`, the ustacoaching.com multi-step pop-up: white card, "QUESTION 1 / 3",
+uppercase step titles, black-bordered answer cards that turn lime, Back · square dots · Next as
+text buttons. Use it with the wizard's **Progress** = "Counter on top, dots at the bottom").
 
 ## Visitor data
 

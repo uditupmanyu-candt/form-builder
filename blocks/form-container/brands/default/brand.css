@@ -1,6 +1,7 @@
-/* Brand: Net Generation — a light card with blue accents and rounder controls.
+/* Brand: Default (was Net Generation) — the look of a form with no brand, or an unknown one:
+   a light card with blue accents and rounder controls.
    Only tokens (form-container.css), card frame included. Colours meet WCAG AA contrast. */
-.form-container.fc-brand-net-generation {
+.form-container.fc-brand-default {
   --fc-bg: #fff;
   --fc-fg: #1a1a1a;
   --fc-muted: #4d4d4d;
@@ -18,12 +19,12 @@
   --fc-block-radius: 16px;
 }
 
-.form-container.fc-brand-net-generation a {
+.form-container.fc-brand-default a {
   color: var(--fc-accent);
 }
 
 @media (width >= 768px) {
-  .form-container.fc-brand-net-generation {
+  .form-container.fc-brand-default {
     --fc-block-padding: var(--gap-xl);
   }
 }

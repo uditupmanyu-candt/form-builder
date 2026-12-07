@@ -1,4 +1,4 @@
-/* Brand: USTA Coaching wizard — the ustacoaching.com multi-step pop-up (Join, quiz, onboarding).
+/* Theme: USTA Coaching wizard (brand USTA) — the ustacoaching.com multi-step pop-up (Join, quiz, onboarding).
    Values are the source's own CSS, as already matched by the `form` block's wizard
    (blocks/form/components/wizard/wizard.css, read from www.ustacoaching.com clientlib-vue):
    white card · "QUESTION 1 / 3" · uppercase step title · rounded answer cards that turn lime ·
@@ -10,7 +10,7 @@
 /* stylelint-disable no-descending-specificity */
 
 /* the card and its tokens */
-.form-container.fc-brand-usta-wizard {
+.form-container.fc-theme-usta-wizard {
   --fc-bg: #fff;
   --fc-fg: #000;
   --fc-muted: #484848;
@@ -37,7 +37,7 @@
 }
 
 /* the form's own heading stays for screen readers; the pop-up shows the step title instead */
-.form-container.fc-brand-usta-wizard .fc-form-body > .fc-title {
+.form-container.fc-theme-usta-wizard .fc-form-body > .fc-title {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -46,16 +46,16 @@
   white-space: nowrap;
 }
 
-.form-container.fc-brand-usta-wizard .fc-form-body > .fc-section-description {
+.form-container.fc-theme-usta-wizard .fc-form-body > .fc-section-description {
   display: none;
 }
 
 /* header: counter · title · description */
-.form-container.fc-brand-usta-wizard .fc-wizard-progress {
+.form-container.fc-theme-usta-wizard .fc-wizard-progress {
   margin: 0 0 60px;
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-counter {
+.form-container.fc-theme-usta-wizard .fc-wizard-counter {
   margin: 0;
   font-family: var(--uw-semibold);
   font-size: 16px;
@@ -66,7 +66,7 @@
   color: #000;
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-step > .fc-title {
+.form-container.fc-theme-usta-wizard .fc-wizard-step > .fc-title {
   margin: 0 0 24px;
   padding: 0;
   font-family: var(--heading-font-family);
@@ -78,11 +78,11 @@
   color: #000;
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-step > .fc-title:focus {
+.form-container.fc-theme-usta-wizard .fc-wizard-step > .fc-title:focus {
   outline: none; /* focused for screen readers on step change; not a control (as the source) */
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-step > .fc-section-description {
+.form-container.fc-theme-usta-wizard .fc-wizard-step > .fc-section-description {
   margin: 0 0 48px;
   font-size: 14px;
   line-height: 1.2;
@@ -90,12 +90,12 @@
   color: #000;
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-step > .fc-section-description p {
+.form-container.fc-theme-usta-wizard .fc-wizard-step > .fc-section-description p {
   margin: 0 0 8px;
 }
 
 /* fields: uppercase semibold labels, square inputs with a dark border */
-.form-container.fc-brand-usta-wizard .fc-label {
+.form-container.fc-theme-usta-wizard .fc-label {
   font-family: var(--uw-semibold);
   font-size: 14px;
   font-weight: 400;
@@ -104,12 +104,12 @@
   color: #000;
 }
 
-.form-container.fc-brand-usta-wizard .fc-required {
+.form-container.fc-theme-usta-wizard .fc-required {
   color: var(--fc-error);
 }
 
-.form-container.fc-brand-usta-wizard .fc-item input:not([type='radio'], [type='checkbox']),
-.form-container.fc-brand-usta-wizard .fc-item select {
+.form-container.fc-theme-usta-wizard .fc-item input:not([type='radio'], [type='checkbox']),
+.form-container.fc-theme-usta-wizard .fc-item select {
   margin-top: 8px;
   font-size: 18px;
   line-height: 24px;
@@ -119,23 +119,23 @@
   border-radius: 0;
 }
 
-.form-container.fc-brand-usta-wizard .fc-item input:focus-visible,
-.form-container.fc-brand-usta-wizard .fc-item select:focus-visible {
+.form-container.fc-theme-usta-wizard .fc-item input:focus-visible,
+.form-container.fc-theme-usta-wizard .fc-item select:focus-visible {
   outline: 2px solid var(--uw-focus);
   outline-offset: 0;
 }
 
-.form-container.fc-brand-usta-wizard .fc-item input:is([readonly], :disabled) {
+.form-container.fc-theme-usta-wizard .fc-item input:is([readonly], :disabled) {
   background-color: #878787;
 }
 
-.form-container.fc-brand-usta-wizard .fc-error {
+.form-container.fc-theme-usta-wizard .fc-error {
   color: var(--fc-error);
 }
 
 /* answer cards: the dot first, a 1px black border, 20px radius, lime when picked.
    One question in a step: its label repeats the step title, so it is for screen readers only */
-.form-container.fc-brand-usta-wizard .fc-grid > .fc-options:only-child .fc-options-group > .fc-label {
+.form-container.fc-theme-usta-wizard .fc-grid > .fc-options:only-child .fc-options-group > .fc-label {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -144,11 +144,11 @@
   white-space: nowrap;
 }
 
-.form-container.fc-brand-usta-wizard .fc-options-list {
+.form-container.fc-theme-usta-wizard .fc-options-list {
   gap: 24px;
 }
 
-.form-container.fc-brand-usta-wizard .fc-option {
+.form-container.fc-theme-usta-wizard .fc-option {
   position: relative;
   flex-direction: row-reverse;
   justify-content: flex-end;
@@ -161,17 +161,17 @@
   border-radius: 20px;
 }
 
-.form-container.fc-brand-usta-wizard .fc-option:has(input:checked) {
+.form-container.fc-theme-usta-wizard .fc-option:has(input:checked) {
   background: var(--usta-lime, #cfff05);
   border-color: #000;
 }
 
-.form-container.fc-brand-usta-wizard .fc-option:has(input:focus-visible) {
+.form-container.fc-theme-usta-wizard .fc-option:has(input:focus-visible) {
   outline: 2px solid var(--uw-focus);
   outline-offset: 2px;
 }
 
-.form-container.fc-brand-usta-wizard .fc-option-label {
+.form-container.fc-theme-usta-wizard .fc-option-label {
   flex: 1 1 0;
   font-family: var(--uw-semibold);
   font-size: 16px;
@@ -179,7 +179,7 @@
 }
 
 /* the radio: a 32px dot in a 2px ring 3px out; the checkbox: a 36px rounded square */
-.form-container.fc-brand-usta-wizard .fc-option input {
+.form-container.fc-theme-usta-wizard .fc-option input {
   appearance: none;
   flex: 0 0 32px;
   width: 32px;
@@ -192,12 +192,12 @@
   outline: none;
 }
 
-.form-container.fc-brand-usta-wizard .fc-option input:checked {
+.form-container.fc-theme-usta-wizard .fc-option input:checked {
   background: #000;
   box-shadow: 0 0 0 3px var(--usta-lime, #cfff05), 0 0 0 5px #000;
 }
 
-.form-container.fc-brand-usta-wizard .fc-option input[type='checkbox'] {
+.form-container.fc-theme-usta-wizard .fc-option input[type='checkbox'] {
   flex-basis: 36px;
   width: 36px;
   height: 36px;
@@ -206,24 +206,24 @@
   box-shadow: none;
 }
 
-.form-container.fc-brand-usta-wizard .fc-option input[type='checkbox']:checked {
+.form-container.fc-theme-usta-wizard .fc-option input[type='checkbox']:checked {
   background: var(--usta-lime, #cfff05) url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none'%3e%3cpath d='M20.3637 7.74311L20.697 7.38985L20.3536 7.04645L18.9536 5.64645L18.59 5.28288L18.2367 5.65646L9.87802 14.4955L5.74116 10.6345L5.38802 10.3049L5.04645 10.6464L3.64645 12.0464L3.28049 12.4124L3.65884 12.7655L9.65884 18.3655L10.0224 18.7049L10.3637 18.3431L20.3637 7.74311Z' fill='black' stroke='black'/%3e%3c/svg%3e") no-repeat center;
   box-shadow: none;
 }
 
-.form-container.fc-brand-usta-wizard .fc-options:not(.is-fresh):has(:user-invalid) .fc-option {
+.form-container.fc-theme-usta-wizard .fc-options:not(.is-fresh):has(:user-invalid) .fc-option {
   border-color: var(--fc-error);
 }
 
 /* several answer groups in one step (source `wizard-group`): each in its own box with a title */
-.form-container.fc-brand-usta-wizard .fc-grid:has(> .fc-options + .fc-options) .fc-options-group {
+.form-container.fc-theme-usta-wizard .fc-grid:has(> .fc-options + .fc-options) .fc-options-group {
   box-sizing: border-box;
   padding: 24px 16px;
   border: 1px solid #000;
   border-radius: 24px;
 }
 
-.form-container.fc-brand-usta-wizard .fc-grid:has(> .fc-options + .fc-options) .fc-options-group > .fc-label {
+.form-container.fc-theme-usta-wizard .fc-grid:has(> .fc-options + .fc-options) .fc-options-group > .fc-label {
   float: left; /* inside the box, not on its border (source) */
   width: 100%;
   margin: 0 0 24px;
@@ -234,23 +234,23 @@
   text-transform: none;
 }
 
-.form-container.fc-brand-usta-wizard .fc-grid:has(> .fc-options + .fc-options) .fc-option-label {
+.form-container.fc-theme-usta-wizard .fc-grid:has(> .fc-options + .fc-options) .fc-option-label {
   font-size: 16px;
 }
 
-.form-container.fc-brand-usta-wizard .fc-grid:has(> .fc-options + .fc-options) .fc-options-list {
+.form-container.fc-theme-usta-wizard .fc-grid:has(> .fc-options + .fc-options) .fc-options-list {
   clear: both;
 }
 
 /* the "not connected / sign in" notice */
-.form-container.fc-brand-usta-wizard .fc-notice {
+.form-container.fc-theme-usta-wizard .fc-notice {
   background: #f4f4f4;
   border-left-color: #000;
   border-radius: 8px;
 }
 
 /* the step's red caption when Next finds a problem (source `__caption`) */
-.form-container.fc-brand-usta-wizard .fc-step-error {
+.form-container.fc-theme-usta-wizard .fc-step-error {
   margin: 24px 0 0;
   font-size: 14px;
   text-align: end;
@@ -258,7 +258,7 @@
 }
 
 /* footer: Back · dots (centred) · Next, as text buttons with the source arrow */
-.form-container.fc-brand-usta-wizard .fc-wizard-nav {
+.form-container.fc-theme-usta-wizard .fc-wizard-nav {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
@@ -266,12 +266,12 @@
   margin-top: 48px;
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-back {
+.form-container.fc-theme-usta-wizard .fc-wizard-back {
   grid-area: 1 / 1;
   justify-self: start;
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-nav-dots {
+.form-container.fc-theme-usta-wizard .fc-wizard-nav-dots {
   display: flex;
   grid-area: 1 / 2;
   gap: 16px;
@@ -280,11 +280,11 @@
   list-style: none;
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-nav-dots[hidden] {
+.form-container.fc-theme-usta-wizard .fc-wizard-nav-dots[hidden] {
   display: none;
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-nav-dots li {
+.form-container.fc-theme-usta-wizard .fc-wizard-nav-dots li {
   box-sizing: border-box;
   width: 16px;
   height: 16px;
@@ -293,18 +293,18 @@
   border-radius: 4px;
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-nav-dots li.is-current {
+.form-container.fc-theme-usta-wizard .fc-wizard-nav-dots li.is-current {
   background: var(--usta-lime, #cfff05);
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-next,
-.form-container.fc-brand-usta-wizard .fc-wizard-nav > .fc-item {
+.form-container.fc-theme-usta-wizard .fc-wizard-next,
+.form-container.fc-theme-usta-wizard .fc-wizard-nav > .fc-item {
   grid-area: 1 / 3;
   justify-self: end;
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-button,
-.form-container.fc-brand-usta-wizard .fc-wizard-nav .fc-button-control {
+.form-container.fc-theme-usta-wizard .fc-wizard-button,
+.form-container.fc-theme-usta-wizard .fc-wizard-nav .fc-button-control {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -324,13 +324,13 @@
 }
 
 /* hidden Back / Next stay hidden (the button rule above sets a display) */
-.form-container.fc-brand-usta-wizard .fc-wizard-button[hidden] {
+.form-container.fc-theme-usta-wizard .fc-wizard-button[hidden] {
   display: none;
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-back::before,
-.form-container.fc-brand-usta-wizard .fc-wizard-next::after,
-.form-container.fc-brand-usta-wizard .fc-wizard-nav .fc-button-control::after {
+.form-container.fc-theme-usta-wizard .fc-wizard-back::before,
+.form-container.fc-theme-usta-wizard .fc-wizard-next::after,
+.form-container.fc-theme-usta-wizard .fc-wizard-nav .fc-button-control::after {
   content: "";
   display: inline-block;
   width: 24px;
@@ -338,29 +338,29 @@
   background: var(--uw-arrow) no-repeat center;
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-back::before {
+.form-container.fc-theme-usta-wizard .fc-wizard-back::before {
   transform: rotate(180deg);
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-button:hover,
-.form-container.fc-brand-usta-wizard .fc-wizard-nav .fc-button-control:hover:not(:disabled) {
+.form-container.fc-theme-usta-wizard .fc-wizard-button:hover,
+.form-container.fc-theme-usta-wizard .fc-wizard-nav .fc-button-control:hover:not(:disabled) {
   text-decoration: underline;
   transform: none;
   box-shadow: none;
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-button:focus-visible,
-.form-container.fc-brand-usta-wizard .fc-wizard-nav .fc-button-control:focus-visible {
+.form-container.fc-theme-usta-wizard .fc-wizard-button:focus-visible,
+.form-container.fc-theme-usta-wizard .fc-wizard-nav .fc-button-control:focus-visible {
   outline: 2px solid var(--uw-focus);
   outline-offset: 2px;
 }
 
 /* closing screen: a bigger centred title */
-.form-container.fc-brand-usta-wizard .fc-wizard-step[data-step-type='result'] > .fc-title {
+.form-container.fc-theme-usta-wizard .fc-wizard-step[data-step-type='result'] > .fc-title {
   font-size: 32px;
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-step[data-step-type='result'] a {
+.form-container.fc-theme-usta-wizard .fc-wizard-step[data-step-type='result'] a {
   display: inline-block;
   margin: 8px 12px 0 0;
   padding: 12px 24px;
@@ -372,58 +372,58 @@
   border-radius: 12px;
 }
 
-.form-container.fc-brand-usta-wizard .fc-wizard-step[data-step-type='result'] a:hover {
+.form-container.fc-theme-usta-wizard .fc-wizard-step[data-step-type='result'] a:hover {
   text-decoration: underline;
 }
 
 @media (width >= 768px) {
-  .form-container.fc-brand-usta-wizard .fc-wizard-step > .fc-title {
+  .form-container.fc-theme-usta-wizard .fc-wizard-step > .fc-title {
     font-size: 32px;
   }
 
-  .form-container.fc-brand-usta-wizard .fc-wizard-step > .fc-section-description {
+  .form-container.fc-theme-usta-wizard .fc-wizard-step > .fc-section-description {
     font-size: 16px;
   }
 
-  .form-container.fc-brand-usta-wizard .fc-option-label {
+  .form-container.fc-theme-usta-wizard .fc-option-label {
     font-size: 24px;
   }
 
-  .form-container.fc-brand-usta-wizard .fc-grid:has(> .fc-options + .fc-options) .fc-options-group > .fc-label {
+  .form-container.fc-theme-usta-wizard .fc-grid:has(> .fc-options + .fc-options) .fc-options-group > .fc-label {
     font-size: 28px;
   }
 
-  .form-container.fc-brand-usta-wizard .fc-wizard-step[data-step-type='result'] > .fc-title {
+  .form-container.fc-theme-usta-wizard .fc-wizard-step[data-step-type='result'] > .fc-title {
     font-size: 40px;
   }
 }
 
 @media (width >= 1024px) {
-  .form-container.fc-brand-usta-wizard {
+  .form-container.fc-theme-usta-wizard {
     --fc-block-padding: 40px 48px;
 
     min-height: 795px;
   }
 
-  .form-container.fc-brand-usta-wizard .fc-wizard-step > .fc-title {
+  .form-container.fc-theme-usta-wizard .fc-wizard-step > .fc-title {
     font-size: 28px;
   }
 
-  .form-container.fc-brand-usta-wizard .fc-wizard-step > .fc-section-description {
+  .form-container.fc-theme-usta-wizard .fc-wizard-step > .fc-section-description {
     font-size: 18px;
   }
 
-  .form-container.fc-brand-usta-wizard .fc-option-label {
+  .form-container.fc-theme-usta-wizard .fc-option-label {
     font-size: 28px;
   }
 
-  .form-container.fc-brand-usta-wizard .fc-grid:has(> .fc-options + .fc-options) .fc-options-group > .fc-label {
+  .form-container.fc-theme-usta-wizard .fc-grid:has(> .fc-options + .fc-options) .fc-options-group > .fc-label {
     font-size: 32px;
   }
 }
 
 @media (width >= 1280px) {
-  .form-container.fc-brand-usta-wizard .fc-wizard-step > .fc-section-description {
+  .form-container.fc-theme-usta-wizard .fc-wizard-step > .fc-section-description {
     font-size: 24px;
   }
 }
