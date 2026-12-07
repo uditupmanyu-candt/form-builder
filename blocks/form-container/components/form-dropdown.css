@@ -1,0 +1,27 @@
+/* form dropdown — custom chevron on the native select */
+.form-container .fc-select-wrap {
+  position: relative;
+}
+
+.form-container .fc-dropdown select {
+  padding-right: 44px;
+  appearance: none;
+  cursor: pointer;
+}
+
+.form-container .fc-select-wrap::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 18px;
+  width: 9px;
+  height: 9px;
+  border-right: 2px solid var(--fc-fg);
+  border-bottom: 2px solid var(--fc-fg);
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+
+.form-container .fc-dropdown.is-readonly select {
+  cursor: default;
+}
