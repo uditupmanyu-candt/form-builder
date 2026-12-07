@@ -133,16 +133,21 @@ export function normalisePath(input) {
 /** A safe file name from a form name: "Coach sign-up!" → "coach-sign-up". */
 export const fileName = (name) => text(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
+// An Edge Delivery host of this code: <ref>--<site>--<org>.aem.page|live, or Document
+// Authoring's preview proxy, which serves library panels (and apps) from
+// <ref>--<site>--<org>.preview.da.live (stage: .stage-preview.da.live)
+const CODE_HOST = /^([^.]+?)--([^.]+?)--[^.]+\.(aem\.(page|live)|(stage-)?preview\.da\.live)$/;
+/** The site Form Builder itself lives in (this repo, uditupmanyu-candt/form-builder). */
+const APP_SITE = 'form-builder';
+
 /** The branch this code is served from: feature-form-poc--site--org.aem.page → feature-form-poc. */
 export function codeRef() {
-  const m = window.location.hostname.match(/^([^.]+?)--[^.]+--[^.]+\.aem\.(page|live)$/);
-  return m ? m[1] : '';
+  return window.location.hostname.match(CODE_HOST)?.[1] || '';
 }
 
 /** The site this code is served from (the app's own): main--form-builder--org → form-builder. */
 export function codeSite() {
-  const m = window.location.hostname.match(/^[^.]+?--([^.]+?)--[^.]+\.aem\.(page|live)$/);
-  return m ? m[1] : '';
+  return window.location.hostname.match(CODE_HOST)?.[2] || '';
 }
 
 /** The organisation's sites (names), for the app's Site field; [] when they can't be listed. */
@@ -295,7 +300,9 @@ export function sheetDependencies(wb) {
  */
 export function builderUrl({ org, repo }, path, page = '') {
   const ref = codeRef();
-  const app = codeSite() || repo;
+  // the app's own site; on an address that doesn't name it, still this app (never the edited
+  // site, which has no Form Builder of its own)
+  const app = codeSite() || APP_SITE;
   const params = new URLSearchParams();
   if (ref && ref !== 'main') params.set('ref', ref);
   if (app !== repo) params.set('site', repo);
