@@ -74,6 +74,13 @@ export const VISITOR_FIELDS = [
     values: [['', 'No package'], ['BASELINE', 'Baseline'], ['RALLY', 'Rally'], ['PRO', 'Pro'], ['PRO_PLUS', 'Pro Plus']],
   },
   {
+    name: 'packageCode',
+    type: 'text',
+    label: 'Package code (whatever the membership status)',
+    legacy: 'userPackageCode',
+    values: [['', 'No package'], ['BASELINE', 'Baseline'], ['RALLY', 'Rally'], ['PRO', 'Pro'], ['PRO_PLUS', 'Pro Plus']],
+  },
+  {
     name: 'tierOrder', type: 'number', label: 'Package level (-1 none … 3 Pro Plus)', legacy: 'userTierOrder', min: -1, max: 3,
   },
   {
@@ -115,6 +122,15 @@ export const VISITOR_FIELDS = [
     name: 'schoolPartner', type: 'boolean', label: 'Is a school partner', legacy: 'userIsSchoolPartner',
   },
   {
+    name: 'isPeTeacher', type: 'boolean', label: 'Is a PE teacher', legacy: 'userIsPeTeacher',
+  },
+  {
+    name: 'hasReceivedInvitations', type: 'boolean', label: 'Has received school invitations', legacy: 'userHasReceivedInvitations',
+  },
+  {
+    name: 'hasSentInvitations', type: 'boolean', label: 'Has sent school invitations', legacy: 'userHasSentInvitations',
+  },
+  {
     name: 'error', type: 'boolean', label: 'Visitor details could not be loaded', legacy: '',
   },
   {
@@ -148,6 +164,7 @@ export function visitorFromProfile(profile) {
       state: 'signedout',
       membershipStatus: '',
       package: '',
+      packageCode: '',
       tierOrder: -1,
       isMember: false,
       hasAccess: false,
@@ -159,6 +176,9 @@ export function visitorFromProfile(profile) {
       under18: false,
       coachType: '',
       schoolPartner: false,
+      isPeTeacher: false,
+      hasReceivedInvitations: false,
+      hasSentInvitations: false,
     };
   }
   const status = profile.membership?.status || '';
@@ -174,6 +194,8 @@ export function visitorFromProfile(profile) {
     state,
     membershipStatus: status,
     package: hasPackage ? pkg : '',
+    // the package code whatever the status (as user-context.js; source hasBaselineMembershipOnly)
+    packageCode: pkg,
     tierOrder: hasPackage ? TIER_ORDER.indexOf(pkg) : -1,
     isMember: state === 'active',
     hasAccess: state === 'active' || state === 'suspended',
@@ -184,8 +206,13 @@ export function visitorFromProfile(profile) {
     age: years ?? -1,
     under18: years !== null && years < 18,
     coachType: profile.coachType || '',
-    // not in /profile/lightweight (USTA): read later from GET /profile/me/school-partner/info
-    schoolPartner: !!profile.isSchoolPartner,
+    // not in /profile/lightweight (USTA): GET /profile/me/school-partner/info gives `schoolInfo`
+    // (as in scripts/user-context.js). The top-level `isSchoolPartner` is the older shape, still
+    // used by the sample users sheets.
+    schoolPartner: !!(profile.schoolInfo?.isSchoolPartner || profile.isSchoolPartner),
+    isPeTeacher: !!profile.schoolInfo?.isPeTeacher,
+    hasReceivedInvitations: !!profile.schoolInfo?.hasReceivedInvitations,
+    hasSentInvitations: !!profile.schoolInfo?.hasSentInvitations,
   };
 }
 
@@ -270,7 +297,14 @@ export function personasFromSheet(json) {
         ...(dob ? { dateOfBirth: dob } : {}),
         safePlayStatus: cell(r, 'safe play').toUpperCase() || 'NOTSTARTED',
         ...(cell(r, 'coach type') ? { coachType: cell(r, 'coach type').toUpperCase() } : {}),
-        ...(yes(cell(r, 'school partner')) ? { isSchoolPartner: true } : {}),
+        ...(['school partner', 'pe teacher', 'invitations received', 'invitations sent'].some((c) => yes(cell(r, c))) ? {
+          schoolInfo: {
+            ...(yes(cell(r, 'school partner')) ? { isSchoolPartner: true } : {}),
+            ...(yes(cell(r, 'pe teacher')) ? { isPeTeacher: true } : {}),
+            ...(yes(cell(r, 'invitations received')) ? { hasReceivedInvitations: true } : {}),
+            ...(yes(cell(r, 'invitations sent')) ? { hasSentInvitations: true } : {}),
+          },
+        } : {}),
         membership: status ? { status, packageCode: cell(r, 'package').toUpperCase() } : {},
       },
     };
