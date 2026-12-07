@@ -81,6 +81,9 @@ changes them (same ID) or hides them (`Show` = `false`), with no code change:
 | `pro-plus-pending` | Pro Plus, Safe Play pending | true | ACTIVE | PRO_PLUS | NOTSTARTED | 42 | FT_PROF_COACH | | |
 | `lapsed` | | | | | | | | | false |
 
+Optional yes / no columns `PE Teacher`, `Invitations Received` and `Invitations Sent` set the
+school values (`visitor.isPeTeacher`, `visitor.hasReceivedInvitations`, `visitor.hasSentInvitations`).
+
 They are fake visitors, used only in the builder's preview and with `?as=<ID>` on preview hosts.
 The settings sheet must be previewed for the list to change.
 
