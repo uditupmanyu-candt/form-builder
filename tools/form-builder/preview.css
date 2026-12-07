@@ -1,0 +1,50 @@
+/* Form Builder preview: selection + hover outlines, and "show hidden" mode */
+main {
+  padding: 24px 0 64px;
+}
+
+main .section {
+  padding: 0;
+}
+
+main [data-fb-key] {
+  cursor: pointer;
+  border-radius: 4px;
+  outline: 2px solid transparent;
+  outline-offset: 4px;
+  transition: outline-color 0.12s;
+}
+
+main [data-fb-key]:hover:not(:has([data-fb-key]:hover)) {
+  outline-color: rgb(20 115 230 / 60%);
+}
+
+main [data-fb-key].fb-selected {
+  outline: 3px solid #1473e6;
+}
+
+/* show items a rule currently hides, faded, with a dashed frame */
+.fb-show-hidden main [data-fb-key][hidden] {
+  display: block;
+  opacity: 0.5;
+  outline: 2px dashed #9a9a9a;
+}
+
+.fb-show-hidden main [data-fb-key][hidden]::before {
+  content: 'Hidden by its "Show when" rule';
+  display: block;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: #c4c4c4;
+}
+
+/* "Show all steps": every wizard step at once, each marked */
+body.fb-show-all-steps .form-container .fc-step-inactive {
+  display: block;
+  opacity: 0.55;
+}
+
+body.fb-show-all-steps .form-container .fc-wizard-step {
+  outline: 1px dashed currentcolor;
+  outline-offset: 8px;
+}
