@@ -241,9 +241,15 @@ export function client({
      * `path` is the file's path: /folder/page (pages) or /folder/sheet.json (sheets).
      */
     async preview(path, ref = contentRef || codeRef() || 'main') {
+      // AEM source API sites preview main through the newer admin API (the address their status
+      // links to: admin.hlx.page can miss their content right after a site switches to it);
+      // other branches and Document Authoring sites keep admin.hlx.page
+      const endpoint = helix6 && ref === 'main'
+        ? `${API}/${org}/sites/${repo}/preview${path}`
+        : `${ADMIN}/preview/${org}/${repo}/${ref}${path}`;
       let resp;
       try {
-        resp = await fetch(`${ADMIN}/preview/${org}/${repo}/${ref}${path}`, { method: 'POST', headers: auth });
+        resp = await fetch(endpoint, { method: 'POST', headers: auth });
       } catch {
         return { ok: false, message: 'Could not reach the preview service.' };
       }

@@ -11,10 +11,16 @@
  *   - inside Document Authoring (an author's token): its content API with the author's sign-in,
  *     so authors only ever reach sites they already have rights to;
  *   - otherwise: the site's preview (…aem.page), which needs that site to allow cross-site reads.
- * Code requests and other hosts are never touched. Used by the builder and by its preview iframe
- * (the real form block keeps fetching relative paths, as it does on the site itself).
+ * Code requests, other hosts and the organisation's brand sheet (APP_CONTENT) are never touched.
+ * Used by the builder and by its preview iframe (the real form block keeps fetching relative
+ * paths, as it does on the site itself).
  */
+import { ORG_SETTINGS } from '../../blocks/form-container/brands/brands.js';
+
 const CODE = /^\/(blocks|scripts|tools|styles|fonts|icons)\//;
+// content of this app's own site, whichever site is chosen: the org brand sheet (also its local
+// development copy, which has the same path)
+const APP_CONTENT = new Set([ORG_SETTINGS.path]);
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 let target = null; // { org, site, ref, base, token, dev }
@@ -73,7 +79,8 @@ window.fetch = (input, init = {}) => {
   // only this page's own http(s) paths: blob: / data: addresses (e.g. the preview's form) report
   // this page's origin too, but are in-browser data, never content
   const content = /^https?:$/.test(url.protocol) && url.origin === window.location.origin
-    && !CODE.test(url.pathname) && !/^\/(index\.html)?$/.test(url.pathname);
+    && !CODE.test(url.pathname) && !APP_CONTENT.has(url.pathname)
+    && !/^\/(index\.html)?$/.test(url.pathname);
   if (!content || (init.method && init.method.toUpperCase() !== 'GET')) return nativeFetch(input, init);
   const req = contentRequest(url.pathname, url.search);
   return nativeFetch(req.url, {
