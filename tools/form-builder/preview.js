@@ -23,7 +23,17 @@ const ORIGIN = window.location.origin;
 const cssReady = loadCSS('/blocks/form-container/form-container.css');
 // the site's own look (fonts, colours, spacing): from the site the form belongs to
 let siteCss = null;
+let siteKey;
+let drawn = false; // a form has been rendered (personas and data are cached from then on)
 function useSite(site) {
+  const key = JSON.stringify(site || null);
+  // drawn already from another site: its personas and data are cached, so start again clean
+  // (the builder sends the site again when this preview says it is ready)
+  if (drawn && siteKey !== undefined && key !== siteKey) {
+    window.location.reload();
+    return;
+  }
+  siteKey = key;
   try { useContentSite(site); } catch { useContentSite(null); }
   const origin = sitePreviewOrigin(site);
   siteCss = Promise.all(['/styles/styles.css', '/styles/fonts.css']
@@ -84,6 +94,7 @@ function showSelectedStep() {
 async function render(msg) {
   const { workbook, map, selected: sel } = msg;
   lastRender = msg;
+  drawn = true;
   renderId += 1;
   const id = renderId;
   selected = sel || '';

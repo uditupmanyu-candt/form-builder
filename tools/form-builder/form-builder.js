@@ -614,9 +614,18 @@ function fillPersonas() {
   });
 }
 
-/** The preview reads the chosen site's content (and shows it with that site's styles). */
+/**
+ * The preview reads the chosen site's content (and shows it with that site's styles). Sent when
+ * the preview is ready AND before every render, but only when it changed: inside Document
+ * Authoring the preview can be ready before the site is known, and a preview that never got the
+ * site reads form-builder's own content (no personas there, so every "Preview as" was Signed out).
+ */
 function sendContentSite() {
-  ui.frame.contentWindow?.postMessage({ type: 'fb-content', site: contentSite() }, window.location.origin);
+  const site = contentSite();
+  const key = JSON.stringify(site);
+  if (ui.sentSite === key) return;
+  ui.sentSite = key;
+  ui.frame.contentWindow?.postMessage({ type: 'fb-content', site }, window.location.origin);
 }
 
 function sendPersona() {
@@ -2302,6 +2311,7 @@ function renderSettings() {
 
 function sendRender() {
   if (!ui?.previewReady || !state.wb) return;
+  sendContentSite(); // the site first, so the form and its personas come from the chosen site
   ui.frame.contentWindow.postMessage({
     type: 'fb-render', workbook: serialize(state.wb), map: renderMap(state.tree), selected: state.selected,
   }, window.location.origin);
@@ -2316,6 +2326,7 @@ window.addEventListener('message', (e) => {
   const msg = e.data || {};
   if (msg.type === 'fb-ready') {
     ui.previewReady = true;
+    ui.sentSite = undefined; // a (re)loaded preview knows no site yet
     sendContentSite();
     sendShowHidden();
     sendPersona();
