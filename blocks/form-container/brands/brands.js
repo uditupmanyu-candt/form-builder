@@ -6,8 +6,8 @@
  * (Form Builder: the Brand / Theme pickers above the preview).
  *
  * Brands and themes are NOT in this code: they are defined once for the whole organisation in the
- * ORG SHEET, the Form Builder sheet of the org's settings site (ORG_SETTINGS), edited in Document
- * Authoring like any sheet:
+ * ORG SHEET, /configs/form-builder-org in the content of the Form Builder app's own site
+ * (form-builder, ORG_SETTINGS), edited in Document Authoring like any sheet:
  *   brands    ID | Label | Description | Repo | Ref | CSS | JS | Old IDs
  *             Repo = the brand's code repo in this organisation (`<org>/<repo>`), Ref = its branch
  *             (blank = main); CSS / JS = files shared by every theme, paths from the repo root;
@@ -39,9 +39,12 @@ export const BRAND_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 /** The organisation: brand files are only ever loaded from its repos. */
 export const ORG = 'uditupmanyu-candt';
 
-/** Where the org sheet is: the org's settings site (its preview for preview pages). */
+/**
+ * Where the org sheet is: the Form Builder app's own site (its preview for preview pages). Other
+ * sites' pages read it cross-site, so that site sends Access-Control-Allow-Origin for this path.
+ */
 export const ORG_SETTINGS = {
-  site: 'forms-settings', ref: 'main', path: '/configs/form-builder.json',
+  site: 'form-builder', ref: 'main', path: '/configs/form-builder-org.json',
 };
 
 /** On localhost (development), the org sheet is read from this copy in the local content. */

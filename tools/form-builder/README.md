@@ -261,8 +261,9 @@ default brand.
 ### Where brands and themes are defined: the org sheet
 
 Brands and themes are **not in code**. They are defined once for the whole organisation in the
-**org sheet**: `/configs/form-builder` in the org's **settings site** (`forms-settings`), edited
-in Document Authoring like any sheet. Each site's own Form Builder sheet (`/configs/form-builder`,
+**org sheet**: `/configs/form-builder-org` in the content of this app's own site
+(`form-builder`), edited in Document Authoring like any sheet. Each site's own Form Builder sheet
+(`/configs/form-builder`,
 brands tab) only picks which of the org's brands its authors see (blank tab = all; the default
 brand is always offered).
 
@@ -276,8 +277,8 @@ Today both brands keep their files in this repo:
 
 | Brand | Repo | CSS / JS | Themes |
 |---|---|---|---|
-| `default` (Old IDs `net-generation`) | `uditupmanyu-candt/coaching-usta` | `blocks/form-container/brands/default/brand.css`, `brand.js` (checks `usta-number`, `not-in-past`) | `default` |
-| `usta` | `uditupmanyu-candt/coaching-usta` | `blocks/form-container/brands/usta/brand.css` | `usta-normal`; `usta-wizard` (`…/usta/themes/usta-wizard/usta-wizard.css`, Old IDs `usta-wizard`) |
+| `default` (Old IDs `net-generation`) | `uditupmanyu-candt/form-builder` | `blocks/form-container/brands/default/brand.css`, `brand.js` (checks `usta-number`, `not-in-past`) | `default` |
+| `usta` | `uditupmanyu-candt/form-builder` | `blocks/form-container/brands/usta/brand.css` | `usta-normal`; `usta-wizard` (`…/usta/themes/usta-wizard/usta-wizard.css`, Old IDs `usta-wizard`) |
 
 **What the code still decides** (on purpose, `blocks/form-container/brands/brands.js`): where the
 org sheet is (`ORG_SETTINGS`), and that files only ever load from repos of this organisation
@@ -305,18 +306,19 @@ sheet is read from the local copy `/configs/form-builder-org.json`.
   brand's; validators are merged. A hook that throws is logged and skipped. **Brand checks:** a
   field's Brand check (`Validator` cell) names one of these validators.
 
-### One-time setup of the settings site (org admin)
+### One-time setup of the org sheet
 
-1. Create the site `uditupmanyu-candt/forms-settings` (content only; it can use this repo's code
-   or any). Its content holds just `/configs/form-builder` with the `brands`, `themes` and
-   `settings` tabs (start from this repo's local copy `content/configs/form-builder-org.json`).
-2. **Preview and publish** that sheet: preview pages read the settings site's preview, live
-   pages its live copy.
-3. Let the other sites read it: on the settings site, send `Access-Control-Allow-Origin` for
-   `/configs/form-builder.json` (the organisation's sites and the production domain). The same is
-   needed on a brand repo's site for brands with JS (CSS loads without it).
+1. Put the sheet at `/configs/form-builder-org` in this site's content (`form-builder`), with the
+   `brands`, `themes` and `settings` tabs (start from the local copy
+   `content/configs/form-builder-org.json`).
+2. **Preview and publish** it: preview pages read its preview, live pages its live copy.
+3. Let the other sites read it: this site's headers configuration sends
+   `Access-Control-Allow-Origin: *` for `/configs/form-builder-org.json` and for
+   `/blocks/form-container/brands/**` (brand JS; CSS loads without it). The same is needed on a
+   brand repo's site for brands with JS. Form Builder itself runs on this site, so it reads the
+   sheet without the header.
 
-Until the settings site exists, forms on Edge Delivery show the block's own look and Form Builder
+Until the sheet is published, forms on Edge Delivery show the block's own look and Form Builder
 says the org sheet can't be read; locally everything works from the local copy.
 
 ## Visitor data

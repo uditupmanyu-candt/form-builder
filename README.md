@@ -34,9 +34,10 @@ are changed. The copies are never edited in the site repos.
 - **Needs** the repository secret `FORM_SYNC_TOKEN`: a fine-grained token (or GitHub App) with
   *Contents* and *Pull requests* read and write on the site repos only.
 
-Brands and themes are defined in the organisation's **org sheet** (settings site
-`forms-settings`, `/configs/form-builder`), not in code. Each site keeps its own Form Builder sheet
-(`/configs/form-builder`: presets, personas, APIs, which brands its authors see).
+Brands and themes are defined in the organisation's **org sheet**
+(`/configs/form-builder-org` in this site's own content, in Document Authoring), not in code.
+Each site keeps its own Form Builder sheet (`/configs/form-builder`: presets, personas, APIs,
+which brands its authors see).
 
 History: moved from `uditupmanyu-candt/coaching-usta` on 2026-12-07 with the commits that touched
 these files. The full original repo is backed up there as tags `backup/2026-12-07/<branch>`.
