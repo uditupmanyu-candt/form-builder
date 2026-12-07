@@ -101,6 +101,31 @@ The APIs a form button can call on its own (builder: select the button → **Act
 so the form keeps working if the tab changes later.
 
 
+## One app for every site
+
+Form Builder lives in its own repo (`uditupmanyu-candt/form-builder`) and works on any site of the
+organisation, like AEM Scheduler:
+
+- **Open it:** `https://da.live/app/uditupmanyu-candt/form-builder/tools/form-builder?site=coaching-usta`
+  (`&ref=<branch>` tries a branch of the app; `&siteref=<branch>` previews content on a branch of
+  the site, default `main`).
+- **Site** (top left) lists the organisation's sites; switching reloads the app on that site. The
+  last site is remembered per author.
+- Forms, the site's settings sheet, test personas, sample API data and option lists are read from
+  the chosen site, and saved there, with the author's own sign-in (`content.js`), so authors only
+  reach sites they already have rights to. Code (the block, brands, Form Builder) comes from the app.
+- **Preview:** the real form block from the app, with the chosen site's `styles/styles.css` and
+  `fonts.css`, so forms look as on that site. (The site's web fonts need the site to allow
+  cross-site font loading; otherwise the fallback fonts show.)
+- **In the page editor:** a site's Library panel row `Forms` points at
+  `https://main--form-builder--uditupmanyu-candt.aem.page/tools/form-library.html`; "Open in Form
+  Builder" from there opens this app on that site.
+- **Development:** start a dev server for this repo and one for the site, then open
+  `http://localhost:<app port>/tools/form-builder.html?site=<name>&content=http://localhost:<site port>`
+  (localhost only).
+
+## Opening a form
+
 **Open a form** (toolbar) opens a picker like the AEM asset picker: Recent and quick locations on the
 left, folders and forms as cards (grid or list) with search, and the selected form's details on the
 right (title, brand, fields, steps, sub-forms, visitor rules, where it saves, last changed).

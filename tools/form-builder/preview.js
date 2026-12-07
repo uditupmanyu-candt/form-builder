@@ -15,11 +15,20 @@
 import decorate from '../../blocks/form-container/form-container.js';
 import { loadCSS } from '../../scripts/aem.js';
 import { usePreviewPersona } from '../../scripts/visitor/visitor.js';
+import { sitePreviewOrigin, useContentSite } from './content.js';
 
 usePreviewPersona('signed-out');
 
 const ORIGIN = window.location.origin;
 const cssReady = loadCSS('/blocks/form-container/form-container.css');
+// the site's own look (fonts, colours, spacing): from the site the form belongs to
+let siteCss = null;
+function useSite(site) {
+  try { useContentSite(site); } catch { useContentSite(null); }
+  const origin = sitePreviewOrigin(site);
+  siteCss = Promise.all(['/styles/styles.css', '/styles/fonts.css']
+    .map((f) => loadCSS(`${site ? origin : ''}${f}`).catch(() => {})));
+}
 const post = (msg) => window.parent.postMessage(msg, ORIGIN);
 
 let renderId = 0;
@@ -79,6 +88,8 @@ async function render(msg) {
   const id = renderId;
   selected = sel || '';
   await cssReady;
+  if (!siteCss) useSite(null);
+  await siteCss;
   const url = URL.createObjectURL(new Blob([JSON.stringify(workbook)], { type: 'application/json' }));
   const fresh = document.createElement('div');
   fresh.className = 'form-container block';
@@ -117,6 +128,7 @@ async function render(msg) {
 window.addEventListener('message', (e) => {
   if (e.origin !== ORIGIN || e.source !== window.parent) return;
   const msg = e.data || {};
+  if (msg.type === 'fb-content') useSite(msg.site || null);
   if (msg.type === 'fb-render') render(msg);
   if (msg.type === 'fb-select') {
     selected = msg.key || '';

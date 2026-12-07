@@ -139,12 +139,30 @@ export function codeRef() {
   return m ? m[1] : '';
 }
 
+/** The site this code is served from (the app's own): main--form-builder--org → form-builder. */
+export function codeSite() {
+  const m = window.location.hostname.match(/^[^.]+?--([^.]+?)--[^.]+\.aem\.(page|live)$/);
+  return m ? m[1] : '';
+}
+
+/** The organisation's sites (names), for the app's Site field; [] when they can't be listed. */
+export async function listSites(org, token) {
+  try {
+    const resp = await fetch(`${API}/${org}/sites`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+    if (!resp.ok) return [];
+    const json = await resp.json();
+    return (json.sites || []).map((s) => text(s.name)).filter(Boolean).sort();
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Read/write access to the site's sheets. `backend` comes from contentBackend():
  * classic Document Authoring (admin.da.live) or the AEM source API (api.aem.live).
  */
 export function client({
-  org, repo, token, backend = 'da',
+  org, repo, token, backend = 'da', contentRef = '',
 }) {
   const auth = { Authorization: `Bearer ${token}` };
   const helix6 = backend === 'helix6';
@@ -192,6 +210,7 @@ export function client({
     org,
     repo,
     backend,
+    base, // the content API root of this site (content.js sends the app's content reads here)
     async getSheet(path) {
       const resp = await fetch(url(path), { headers: auth, cache: 'no-store' });
       if (resp.status === 404) throw new Error('No sheet at this path.');
@@ -221,7 +240,7 @@ export function client({
      * Preview one file (page or sheet) on the preview site (…aem.page). Never publishes.
      * `path` is the file's path: /folder/page (pages) or /folder/sheet.json (sheets).
      */
-    async preview(path, ref = codeRef() || 'main') {
+    async preview(path, ref = contentRef || codeRef() || 'main') {
       let resp;
       try {
         resp = await fetch(`${ADMIN}/preview/${org}/${repo}/${ref}${path}`, { method: 'POST', headers: auth });
@@ -263,14 +282,20 @@ export function sheetDependencies(wb) {
   return [...out].map(([path, why]) => ({ path, why }));
 }
 
-/** Link that opens the Form Builder (inside Document Authoring) on a form. */
+/**
+ * Link that opens the Form Builder (inside Document Authoring) on a form of a site. The app is
+ * one for the whole organisation: it opens from the site this code is served from (form-builder)
+ * and works on `repo` (the site the form belongs to).
+ */
 export function builderUrl({ org, repo }, path, page = '') {
   const ref = codeRef();
+  const app = codeSite() || repo;
   const params = new URLSearchParams();
   if (ref && ref !== 'main') params.set('ref', ref);
+  if (app !== repo) params.set('site', repo);
   params.set('form', path);
   if (page) params.set('page', page);
-  return `https://da.live/app/${org}/${repo}/tools/form-builder?${params}`;
+  return `https://da.live/app/${org}/${app}/tools/form-builder?${params}`;
 }
 
 /** What the page editor inserts: the form block with the sheet path as a real link. */

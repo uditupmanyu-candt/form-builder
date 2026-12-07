@@ -2,9 +2,12 @@
 /*
  * Form Builder — a visual editor for form-container workbooks (Document Authoring app).
  *
- * Open from Document Authoring: https://da.live/app/{org}/{site}/tools/form-builder
- * (add ?ref=<branch> to try a branch). Outside DA (e.g. localhost:3000/tools/form-builder.html)
- * it runs read-only against the local content, which is handy for development.
+ * One app for the whole organisation (like AEM Scheduler), served from its own site:
+ *   https://da.live/app/{org}/form-builder/tools/form-builder?site={site}
+ * (add ref=<branch> to try a branch of this app). The Site field (toolbar) switches sites; forms,
+ * settings and sample data are read and saved on the chosen site with the author's sign-in
+ * (content.js). Outside DA it runs read-only; for development on localhost:
+ *   /tools/form-builder.html?site=<name>&content=http://localhost:<port of that site's dev server>
  *
  * Layout: outline (left) · live preview (centre) · type-aware settings (right).
  * Everything edits the workbook in place (see model.js) and Save writes the same sheet format
@@ -30,9 +33,10 @@ import {
 import { NUMBER_OPS } from '../../blocks/form-container/conditions.js';
 import { normaliseOptions } from '../../blocks/form-container/form-utils.js';
 import {
-  client, connect, fileName, isFormWorkbook, loadPreset, loadStarter,
-  normalisePath, sheetDependencies,
+  client, codeSite, connect, contentBackend, fileName, isFormWorkbook, listSites, loadPreset,
+  loadStarter, normalisePath, sheetDependencies,
 } from './da.js';
+import { contentSite, sitePreviewOrigin, useContentSite } from './content.js';
 import {
   CONFIG_PATH, defaultBrand, defaultConfig, loadConfig, parseConfig, presetsFor, startFolder,
   upsertPresetRow,
@@ -103,12 +107,88 @@ const $ = (sel, root = document) => root.querySelector(sel);
 /* connection + storage                                                                 */
 /* ------------------------------------------------------------------------------------ */
 
+/**
+ * Which site this session works on. Form Builder is one app for the whole organisation (opened
+ * from its own site, like AEM Scheduler): ?site=<name> picks the site, else the last one this
+ * author used, else the site Document Authoring opened the app from.
+ */
+const SITE_KEY = 'form-builder:site';
+const SITE_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+function chosenSite(fallback) {
+  const fromUrl = text(new URLSearchParams(window.location.search).get('site')).toLowerCase();
+  if (SITE_NAME.test(fromUrl)) return fromUrl;
+  let last = '';
+  try { last = text(localStorage.getItem(SITE_KEY)); } catch { /* storage blocked */ }
+  if (SITE_NAME.test(last) && fallback === codeSite()) return last;
+  return fallback;
+}
+
 async function connectDA() {
   const conn = await connect();
-  if (!conn) return; // not inside Document Authoring: stay read-only
-  Object.assign(state, {
-    mode: 'da', org: conn.org, repo: conn.repo, da: client(conn),
+  if (!conn) {
+    // not inside Document Authoring: read-only, on ?site= (its preview) or this site
+    const params = new URLSearchParams(window.location.search);
+    const site = chosenSite(codeSite());
+    const org = text(window.location.hostname.split('--')[2]?.split('.')[0]);
+    if (site && org && site !== codeSite()) {
+      Object.assign(state, { org, repo: site });
+      useContentSite({ org, site });
+    } else if (/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname) && params.get('content')) {
+      // development: ?site=<name>&content=http://localhost:<port> (a local dev server of that site)
+      Object.assign(state, { org: 'local', repo: site || 'local' });
+      useContentSite({
+        org: 'local', site: site || 'local', base: params.get('content'), dev: true,
+      });
+    }
+    return;
+  }
+  const site = chosenSite(conn.repo);
+  const backend = site === conn.repo
+    ? conn.backend : await contentBackend({ org: conn.org, repo: site, token: conn.token });
+  const contentRef = text(new URLSearchParams(window.location.search).get('siteref')) || 'main';
+  const da = client({
+    ...conn, repo: site, backend, contentRef,
   });
+  Object.assign(state, {
+    mode: 'da', org: conn.org, repo: site, appSite: conn.repo, da, token: conn.token,
+  });
+  try { localStorage.setItem(SITE_KEY, site); } catch { /* storage blocked */ }
+  if (site !== codeSite()) {
+    useContentSite({
+      org: conn.org, site, ref: contentRef, base: da.base, token: conn.token,
+    });
+  }
+  listSites(conn.org, conn.token).then((sites) => { state.sites = sites; renderToolbar(); });
+}
+
+/** The Site field (toolbar): which of the organisation's sites this session works on. */
+function siteField() {
+  if (!state.repo) return null;
+  const id = nextId('fb-site');
+  const sites = [...new Set([state.repo, ...(state.sites || [])])]
+    .filter((s) => s !== state.appSite || s === state.repo);
+  return h(
+    'span',
+    { class: 'fb-site' },
+    h('label', { htmlFor: id }, 'Site'),
+    h('select', {
+      id,
+      title: `Forms, settings and sample data come from ${state.org}/${state.repo}`,
+      onchange: (e) => {
+        const site = e.target.value;
+        if (site === state.repo) return;
+        // eslint-disable-next-line no-alert
+        if (isDirty() && !window.confirm('Switch site? Changes you haven\'t saved will be lost.')) {
+          e.target.value = state.repo;
+          return;
+        }
+        const params = new URLSearchParams(window.location.search);
+        params.set('site', site);
+        ['form', 'page', 'new'].forEach((k) => params.delete(k));
+        window.location.search = params.toString();
+      },
+    }, sites.map((s) => h('option', { value: s, selected: s === state.repo }, s))),
+  );
 }
 
 /** Any sheet (form, config, preset): from Document Authoring, else read-only from this site. */
@@ -534,6 +614,11 @@ function fillPersonas() {
   });
 }
 
+/** The preview reads the chosen site's content (and shows it with that site's styles). */
+function sendContentSite() {
+  ui.frame.contentWindow?.postMessage({ type: 'fb-content', site: contentSite() }, window.location.origin);
+}
+
 function sendPersona() {
   ui.frame.contentWindow?.postMessage({ type: 'fb-persona', name: state.persona }, window.location.origin);
 }
@@ -594,6 +679,7 @@ function renderToolbar() {
   ui.toolbar.textContent = '';
   ui.toolbar.append(...[
     h('h1', { class: 'fb-title' }, 'Form Builder'),
+    siteField(),
     h('button', {
       type: 'button', class: 'fb-button', onclick: newFormDialog, title: 'Start a new form from a starter',
     }, '+ New form'),
@@ -1148,7 +1234,7 @@ function previewDialog() {
       : 'Done. The preview site is updated (nothing was published).'));
     if (page && pageResult.dataset.state === 'ok') {
       done.append(h('a', {
-        class: 'fb-button fb-primary', href: `${window.location.origin}${page}`, target: '_blank', rel: 'noopener',
+        class: 'fb-button fb-primary', href: `${sitePreviewOrigin()}${page}`, target: '_blank', rel: 'noopener',
       }, 'Open the page preview'));
     }
     status(failed ? 'Preview finished with problems.' : 'Previewed.', failed ? 'error' : 'ok');
@@ -2230,6 +2316,7 @@ window.addEventListener('message', (e) => {
   const msg = e.data || {};
   if (msg.type === 'fb-ready') {
     ui.previewReady = true;
+    sendContentSite();
     sendShowHidden();
     sendPersona();
     sendRender();
@@ -2284,12 +2371,13 @@ window.addEventListener('beforeunload', (e) => { if (isDirty()) e.preventDefault
   renderToolbar();
   renderOutline();
   renderSettings();
-  // the persona list loads on its own: nothing else (sign-in, settings) can hold it up
+  await connectDA();
+  // the persona list comes from the chosen site (so: once the site is known), on its own:
+  // nothing else (the settings sheet, the form) can hold it up
   loadPersonas().then((personas) => {
     state.personas = personas;
     fillPersonas();
   });
-  await connectDA();
   state.config = await loadConfig(readSheet);
   renderToolbar();
   if (state.config.warnings.length) {
