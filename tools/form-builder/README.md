@@ -31,7 +31,8 @@ It works with classic Document Authoring sites (`admin.da.live`) and with AEM so
 One sheet per site, in content. Authors edit it like any other sheet. When it is missing the
 builder uses its defaults (no brands, only the Blank starter, the default folder). Problems in the
 sheet are shown to authors as a warning banner, never as an error: a typo can't lock anyone out.
-A complete example is in [`samples/form-builder.config.json`](samples/form-builder.config.json).
+This site's sheet, with every tab filled in, is a working example: open `/configs/form-builder` in
+Document Authoring.
 
 ### `brands` tab
 
