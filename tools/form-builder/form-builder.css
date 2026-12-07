@@ -1121,3 +1121,33 @@ textarea {
     grid-template-columns: 180px minmax(0, 1fr) 260px;
   }
 }
+
+/* Layout mode: toolbar for the selected item (keyboard twin of the preview's handles) */
+.fb-layout-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  background: #eef5ff;
+  border-bottom: 1px solid var(--fb-line);
+}
+
+.fb-layout-bar[hidden] {
+  display: none;
+}
+
+.fb-layout-bar .fb-hint {
+  margin: 0;
+}
+
+.fb-layout-info {
+  margin-right: 8px;
+  font-size: 13px;
+}
+
+.fb-layout-btn {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 2px 8px;
+}

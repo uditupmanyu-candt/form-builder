@@ -14,9 +14,9 @@ import {
   ADD_MENU, TYPES, isOn,
 } from './schema.js';
 import {
-  BREAKPOINTS, addNode, brandOf, buildTree, columnsOf, camelCase, duplicateNode, fromStarter,
-  gridColumns, keyOf, moveNode, nudgeNode, removeNode, renderMap, sameContent, serialize, setBrand,
-  text,
+  BREAKPOINTS, addNode, brandOf, buildTree, columnsOf, camelCase, duplicateNode, effectiveLayout,
+  fromStarter, gridColumns, keyOf, moveNode, nudgeNode, removeNode, renderMap, sameContent,
+  serialize, setBrand, setLayout, text,
 } from './model.js';
 import {
   checkRules, dataName, dependents, descendants, formOf, isVisitorName, operatorsFor, parseRule,
@@ -59,6 +59,7 @@ const state = {
   redo: [],
   typing: false,
   device: 'Desktop',
+  layout: false, // Layout mode: drag / resize items in the preview (AEM layout mode)
   showHidden: false,
   saving: false,
   problems: [], // rule checker results: [{ key, level, message }]
@@ -284,6 +285,7 @@ function changed({ settings = false } = {}) {
   if (settings) renderSettings();
   else renderNodeProblems();
   renderToolbar();
+  renderLayoutBar();
   schedulePreview();
   clearTimeout(backupTimer);
   backupTimer = setTimeout(() => {
@@ -334,12 +336,28 @@ function buildShell() {
       class: 'fb-device',
       'aria-pressed': String(state.device === d),
       dataset: { device: d },
-      onclick: () => { state.device = d; fitPreview(); renderPreviewBar(); },
-    }, d)), h('label', { class: 'fb-check' }, h('input', {
+      onclick: () => {
+        state.device = d; fitPreview(); renderPreviewBar(); sendLayout(); renderLayoutBar();
+      },
+    }, d)), h('button', {
+      type: 'button',
+      class: 'fb-device fb-layout-toggle',
+      'aria-pressed': String(state.layout),
+      title: 'Drag items to move them, drag their edges to resize them (for the device shown)',
+      onclick: (e) => {
+        state.layout = !state.layout;
+        e.currentTarget.setAttribute('aria-pressed', String(state.layout));
+        sendLayout();
+        renderLayoutBar();
+      },
+    }, 'Layout'), h('label', { class: 'fb-check' }, h('input', {
       type: 'checkbox',
       checked: state.showHidden,
       onchange: (e) => { state.showHidden = e.target.checked; sendShowHidden(); },
     }), 'Show hidden fields'), stepSwitcher(), personaPicker()),
+    ui.layoutBar = h('div', {
+      class: 'fb-layout-bar', role: 'toolbar', 'aria-label': 'Layout of the selected item', hidden: true,
+    }),
     ui.stage,
   );
   app.append(ui.toolbar, ui.banner, h('div', { class: 'fb-panes' }, ui.outline, previewPane, ui.settings));
@@ -409,7 +427,7 @@ function sendPersona() {
 }
 
 function renderPreviewBar() {
-  app.querySelectorAll('.fb-device').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.device === state.device)));
+  app.querySelectorAll('.fb-device[data-device]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.device === state.device)));
 }
 
 let lastFit = '';
@@ -1125,6 +1143,7 @@ function select(key, { scroll = true } = {}) {
     if (el.dataset.key === key) el.setAttribute('aria-current', 'true');
   });
   renderSettings();
+  renderLayoutBar();
   ui.frame.contentWindow?.postMessage({ type: 'fb-select', key, scroll }, window.location.origin);
 }
 
@@ -1186,22 +1205,71 @@ function dropZone(e, row) {
 }
 
 function drop(targetKey, zone) {
+  moveTo(dragKey, targetKey, zone);
+}
+
+/** Move an item before / after another one, or into a section (outline and Layout mode). */
+function moveTo(key, targetKey, zone) {
   const target = state.tree.nodes.get(targetKey);
-  if (!target || !dragKey || dragKey === targetKey) return;
+  if (!target || !key || key === targetKey || !state.tree.nodes.has(key)) return;
   const ok = edit(() => {
-    if (zone === 'into') return moveNode(state.wb, dragKey, target.id, null);
+    if (zone === 'into') return moveNode(state.wb, key, target.id, null);
     const parent = parentOf(target);
     if (!parent) return false;
-    if (zone === 'before') return moveNode(state.wb, dragKey, parent.id, target.key);
+    if (zone === 'before') return moveNode(state.wb, key, parent.id, target.key);
     const sibs = parent.children;
     const next = sibs[sibs.indexOf(target) + 1];
-    return moveNode(state.wb, dragKey, parent.id, next && next.key !== dragKey ? next.key : null);
+    return moveNode(state.wb, key, parent.id, next && next.key !== key ? next.key : null);
   });
   if (!ok) {
     state.undo.pop();
     status('A section can\'t be moved inside itself.', 'error');
   }
-  select(dragKey, { scroll: false });
+  select(key, { scroll: false });
+}
+
+/* ---- Layout mode (the AEM layout grid): width and space before, per device ---- */
+
+function sendLayout() {
+  ui.frame.contentWindow?.postMessage({ type: 'fb-layout', on: state.layout, device: state.device }, window.location.origin);
+}
+
+/** Change the selected item's layout on the device shown, as one undo step. */
+function changeLayout(key, values) {
+  const node = state.tree.nodes.get(key);
+  if (!node?.orderRow) return;
+  edit(() => setLayout(state.wb, node, state.device, values), { settings: true });
+  renderLayoutBar();
+}
+
+/** The toolbar for the selected item (keyboard and screen reader friendly twin of the handles). */
+function renderLayoutBar() {
+  const bar = ui?.layoutBar;
+  if (!bar) return;
+  bar.hidden = !state.layout;
+  bar.textContent = '';
+  if (!state.layout) return;
+  const node = state.tree?.nodes.get(state.selected);
+  if (!node || node.type === 'form' || !node.orderRow) {
+    bar.append(h('p', { class: 'fb-hint' }, `Layout (${state.device}): select an item in the preview or the outline. Drag it to move it; drag its right edge to resize it and its left edge to leave space before it.`));
+    return;
+  }
+  const l = effectiveLayout(state.wb, node, state.device);
+  const end = l.offset + l.width;
+  const btn = (label, title, onclick, disabled = false) => h('button', {
+    type: 'button', class: 'fb-button fb-layout-btn', title, 'aria-label': title, disabled, onclick,
+  }, label);
+  bar.append(
+    h('span', { class: 'fb-layout-info', 'aria-live': 'polite' }, `${labelOf(node)} · ${state.device}: ${l.width} of ${l.cols} columns, starts at column ${l.offset + 1}${l.own.width ? '' : ' (width as on the smaller screen)'}`),
+    btn('↑', 'Move up', () => { edit(() => nudgeNode(state.wb, node.key, -1)); select(node.key, { scroll: false }); }),
+    btn('↓', 'Move down', () => { edit(() => nudgeNode(state.wb, node.key, 1)); select(node.key, { scroll: false }); }),
+    btn('←', 'Move left (less space before)', () => changeLayout(node.key, { offset: l.offset - 1 }), l.offset === 0),
+    btn('→', 'Move right (more space before)', () => changeLayout(node.key, { offset: l.offset + 1, width: Math.min(l.width, l.cols - l.offset - 1) }), end >= l.cols && l.width === 1),
+    btn('−', 'Narrower', () => changeLayout(node.key, { width: l.width - 1 }), l.width <= 1),
+    btn('+', 'Wider', () => changeLayout(node.key, { width: l.width + 1 }), end >= l.cols),
+    btn('Full width', `Full width on ${state.device}`, () => changeLayout(node.key, { offset: '', width: 'full' })),
+    btn('Reset', `Use the smaller screen's layout on ${state.device}`, () => changeLayout(node.key, { offset: '', width: '' }), state.device === 'Mobile' && !l.own.width && !l.own.offset),
+  );
 }
 
 function nodeRow(node, depth) {
@@ -1881,7 +1949,22 @@ function widthGroup(node) {
     return '';
   };
   const inherit = { Desktop: 'Same as tablet', Tablet: 'Same as mobile', Mobile: 'Full width' };
-  return BREAKPOINTS.map(({ key, span }) => {
+
+  const offsets = BREAKPOINTS.map(({ key, offset }) => {
+    const id = nextId('fb-o');
+    const value = text(node.orderRow[offset]);
+    const opts = [['', 'None (starts at column 1)'], ...Array.from({ length: cols[key] - 1 }, (_, i) => [String(i + 1), `${i + 1} ${i ? 'columns' : 'column'} (starts at column ${i + 2})`])];
+    return h(
+      'div',
+      { class: 'fb-field fb-field-width' },
+      h('label', { htmlFor: id }, `${key}: space before`),
+      h('select', {
+        id,
+        onchange: (e) => { edit(() => setLayout(state.wb, node, key, { offset: e.target.value === '' ? '' : Number(e.target.value) }), { settings: true }); },
+      }, opts.map(([v, l]) => h('option', { value: v, selected: v === value }, l))),
+    );
+  });
+  return [...BREAKPOINTS.map(({ key, span }) => {
     const id = nextId('fb-w');
     const value = text(node.orderRow[span]).toLowerCase();
     const opts = [['', inherit[key]], ['full', 'Full width'],
@@ -1896,7 +1979,7 @@ function widthGroup(node) {
         onchange: (e) => { commitCell(node.orderRow, span, e.target.value); },
       }, opts.map(([v, l]) => h('option', { value: v, selected: v === value }, l))),
     );
-  });
+  }), ...offsets, h('p', { class: 'fb-hint' }, 'Tip: switch on Layout above the preview to drag and resize items right in the form.')];
 }
 
 /** Which visitor.* values a form's rules read (and that they are never sent). */
@@ -2063,6 +2146,19 @@ window.addEventListener('message', (e) => {
     app.querySelector('.fb-node-row[aria-current]')?.scrollIntoView({ block: 'nearest' });
   }
   if (msg.type === 'fb-error') status(`Preview error: ${msg.message}`, 'error');
+  if (msg.type === 'fb-rendered') sendLayout();
+  if (msg.type === 'fb-layout-set' && state.tree?.nodes.has(msg.key)) {
+    const values = {};
+    if (Number.isInteger(msg.width)) values.width = msg.width;
+    if (Number.isInteger(msg.offset)) values.offset = msg.offset;
+    state.selected = msg.key;
+    changeLayout(msg.key, values);
+    select(msg.key, { scroll: false });
+  }
+  if (msg.type === 'fb-layout-move' && ['before', 'after', 'into'].includes(msg.zone)) {
+    moveTo(msg.key, msg.target, msg.zone);
+    renderLayoutBar();
+  }
   if (msg.type === 'fb-steps') renderSteps(msg.wizards);
 });
 

@@ -179,20 +179,33 @@ async function request(url, init) {
 const kindOf = (value) => text(value).replace(/[\s_]+/g, '-').toLowerCase();
 const clone = (obj) => JSON.parse(JSON.stringify(obj ?? {}));
 
-/** A span cell: 1-12, or `full` / empty (the whole row of the container's grid). */
-function span(value, fallback) {
-  const v = text(value).toLowerCase();
-  if (v === 'full') return '1 / -1';
-  const n = Number.parseInt(v, 10);
-  return n >= 1 && n <= 12 ? `span ${n}` : fallback;
-}
-
-function setSpan(el, row) {
-  const mobile = span(row?.['Mobile Cols'], '1 / -1');
-  const tablet = span(row?.['Tablet Cols'], mobile);
-  el.style.setProperty('--fc-span-m', mobile);
-  el.style.setProperty('--fc-span-t', tablet);
-  el.style.setProperty('--fc-span-d', span(row?.['Desktop Cols'], tablet));
+/**
+ * Where an item sits on its container's grid, per breakpoint (the AEM layout grid):
+ *   <Breakpoint> Cols    width: 1-12, or `full` / empty (the whole row)
+ *   <Breakpoint> Offset  empty columns before it (0-11, optional): it starts at column offset + 1
+ * A blank width uses the next smaller breakpoint's (Desktop ← Tablet ← Mobile); a blank offset is
+ * none (space before only where it is set). Both are clamped to the grid, so an item never
+ * reaches past its container.
+ * @param {object} cols grid columns per breakpoint ({ m, t, d })
+ */
+const LAYOUT = [['m', 'Mobile'], ['t', 'Tablet'], ['d', 'Desktop']];
+function setSpan(el, row, cols = { m: 12, t: 12, d: 12 }) {
+  let width = 'full';
+  LAYOUT.forEach(([bp, name]) => {
+    const w = text(row?.[`${name} Cols`]).toLowerCase();
+    if (w === 'full') width = 'full';
+    else if (Number.parseInt(w, 10) >= 1) width = Number.parseInt(w, 10);
+    const offset = Math.max(0, Number.parseInt(text(row?.[`${name} Offset`]), 10) || 0);
+    const n = cols[bp] || 12;
+    const start = Math.min(offset, n - 1);
+    let value;
+    if (width === 'full') value = start ? `${start + 1} / -1` : '1 / -1';
+    else {
+      const w2 = Math.max(1, Math.min(width, n - start));
+      value = start ? `${start + 1} / span ${w2}` : `span ${w2}`;
+    }
+    el.style.setProperty(`--fc-span-${bp}`, value);
+  });
 }
 
 function sectionEl(container) {
@@ -303,6 +316,12 @@ export default async function decorate(block) {
     }
     return '';
   };
+  /** Grid columns of a container per breakpoint (inherited from its parent, default 12). */
+  const gridOf = (c) => Object.fromEntries([['m', 'Mobile'], ['t', 'Tablet'], ['d', 'Desktop']]
+    .map(([bp, name]) => {
+      const n = Number.parseInt(inherited(c, `${name} Grid Columns`), 10);
+      return [bp, n >= 1 && n <= 12 ? n : 12];
+    }));
   containers.forEach((c) => {
     sectionEl(c);
     // AEM grid size per breakpoint (Grid Columns), inherited from the parent when blank
@@ -367,12 +386,14 @@ export default async function decorate(block) {
   built.filter(Boolean).forEach(({
     row, container, section, component,
   }) => {
+    // which order-tab row placed it (the Form Builder preview matches items by this, not position)
+    (section || component).el.dataset.fcItem = `${kindOf(row.Component)}:${text(row.ID)}`;
     if (section) {
-      setSpan(section.el, row);
+      setSpan(section.el, row, gridOf(container));
       container.grid.append(section.el);
       section.placed = true;
     } else {
-      setSpan(component.el, row);
+      setSpan(component.el, row, gridOf(container));
       container.grid.append(component.el);
       topOf(container).components.push(component);
       component.section = container;

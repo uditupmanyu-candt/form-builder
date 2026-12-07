@@ -172,6 +172,24 @@ to the form's own save. The builder flags a missing endpoint, an
 API ID that isn't in the apis tab, and picked fields the form doesn't have. Demo:
 `/udit/drafts/udit/presets/usta-feedback-and-submit` (page `form-demos/usta-feedback-and-submit`).
 
+## Layout mode (like AEM's layout mode)
+
+Press **Layout** above the preview. For the device shown (Desktop, Tablet or Mobile):
+
+- **Drag an item** to move it: a blue line shows where it goes (before / after another item), a
+  dashed frame means *into* that section.
+- **Drag its right edge** to make it narrower or wider, and **its left edge** to move it left or
+  right (leave empty columns before it). Both snap to the section's grid.
+- The toolbar under the preview bar does the same with buttons (↑ ↓ move, ← → move left / right,
+  − + narrower / wider, Full width, Reset), for keyboard and precise changes. Undo works as usual.
+
+Widths are the order tab's `Desktop Cols` / `Tablet Cols` / `Mobile Cols` (blank = the smaller
+screen's). The empty columns before an item are the optional `Desktop Offset` / `Tablet Offset` /
+`Mobile Offset` columns (0-11; blank = none, set per device), added to the order tab the first
+time one is used. The settings panel shows both under **Width** ("space before"). The block clamps
+both to the grid, so an item never reaches past its section. In Layout mode the form doesn't take
+input: clicks pick items.
+
 ## In the page or as a pop-up
 
 The form's **Display** settings (form row columns):

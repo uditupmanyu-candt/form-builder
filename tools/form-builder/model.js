@@ -16,9 +16,15 @@ export const COMPONENT_TABS = [
 export const TABS = ['form-container', ...COMPONENT_TABS, 'order'];
 export const ORDER_COLUMNS = ['Container', 'Component', 'ID', 'Desktop Cols', 'Tablet Cols', 'Mobile Cols'];
 export const BREAKPOINTS = [
-  { key: 'Desktop', span: 'Desktop Cols', grid: 'Desktop Grid Columns' },
-  { key: 'Tablet', span: 'Tablet Cols', grid: 'Tablet Grid Columns' },
-  { key: 'Mobile', span: 'Mobile Cols', grid: 'Mobile Grid Columns' },
+  {
+    key: 'Desktop', span: 'Desktop Cols', offset: 'Desktop Offset', grid: 'Desktop Grid Columns',
+  },
+  {
+    key: 'Tablet', span: 'Tablet Cols', offset: 'Tablet Offset', grid: 'Tablet Grid Columns',
+  },
+  {
+    key: 'Mobile', span: 'Mobile Cols', offset: 'Mobile Offset', grid: 'Mobile Grid Columns',
+  },
 ];
 
 export const text = (v) => String(v ?? '').trim();
@@ -281,6 +287,13 @@ function orderTab(wb) {
   return ensureTab(wb, 'order', ORDER_COLUMNS);
 }
 
+/** Set a cell of an order row, adding the column to every row first (sheets are rectangular). */
+function setOrderCell(wb, orderRow, col, value) {
+  const tab = orderTab(wb);
+  if (!tab.data.some((r) => col in r)) tab.data.forEach((r) => { r[col] = ''; });
+  orderRow[col] = String(value ?? '');
+}
+
 function isInside(tree, maybeChildId, ancestorId) {
   let node = tree.nodes.get(keyOf('form-container', maybeChildId));
   while (node) {
@@ -400,7 +413,12 @@ export function duplicateNode(wb, key) {
     if (n === node && text(values[labelCol])) values[labelCol] = `${values[labelCol]} (copy)`;
     const newKey = addNode(wb, n.kind, containerId, values, { afterKey });
     const added = buildTree(wb).nodes.get(newKey);
-    if (n.orderRow) BREAKPOINTS.forEach(({ span }) => { added.orderRow[span] = n.orderRow[span]; });
+    if (n.orderRow) {
+      BREAKPOINTS.forEach(({ span, offset }) => {
+        added.orderRow[span] = n.orderRow[span];
+        if (text(n.orderRow[offset])) setOrderCell(wb, added.orderRow, offset, n.orderRow[offset]);
+      });
+    }
     (n.children || []).filter((c) => c.type !== 'broken')
       .reduce((prev, c) => copyInto(c, added.id, prev), null);
     return newKey;
@@ -425,6 +443,62 @@ export function serialize(wb, columns = {}) {
     out[k].offset = out[k].offset ?? 0;
   });
   return out;
+}
+
+/* ------------------------------------------------------------------------------------ */
+/* layout (the AEM layout grid): width and empty columns before an item, per breakpoint   */
+/* ------------------------------------------------------------------------------------ */
+
+/** Small → large: a blank width uses the next smaller breakpoint's (as the block does). */
+const SMALL_FIRST = [...BREAKPOINTS].reverse();
+
+/**
+ * The layout an item really gets on a breakpoint: { width (1..cols), full, offset, cols,
+ * own: { width, offset } (what this breakpoint sets itself, '' = inherited) }.
+ */
+export function effectiveLayout(wb, node, key) {
+  const cols = gridColumns(wb, node.parentId)[key] || 12;
+  const row = node.orderRow || {};
+  let width = 'full';
+  let own = { width: '', offset: '' };
+  SMALL_FIRST.some((bp) => {
+    const w = text(row[bp.span]).toLowerCase();
+    if (w === 'full') width = 'full';
+    else if (Number.parseInt(w, 10) >= 1) width = Number.parseInt(w, 10);
+    if (bp.key === key) own = { width: w, offset: text(row[bp.offset]) };
+    return bp.key === key;
+  });
+  // width: blank = the smaller breakpoint's; space before: only where it is set
+  const offset = Math.max(0, Number.parseInt(own.offset, 10) || 0);
+  const start = Math.min(offset, cols - 1);
+  const full = width === 'full';
+  const w = full ? cols - start : Math.max(1, Math.min(width, cols - start));
+  return {
+    width: w, full, offset: start, cols, own,
+  };
+}
+
+/**
+ * Set an item's width and / or offset on one breakpoint. `width`: 1..cols, 'full' or '' (use
+ * the smaller breakpoint's); `offset`: 0..cols-1 or '' (none). Keys left out are not changed.
+ * Values are clamped to the container's grid. Returns false when the item has no order row.
+ */
+export function setLayout(wb, node, key, { width, offset } = {}) {
+  const bp = BREAKPOINTS.find((b) => b.key === key);
+  if (!bp || !node?.orderRow) return false;
+  const cols = gridColumns(wb, node.parentId)[key] || 12;
+  if (offset !== undefined) {
+    const o = offset === '' ? '' : Math.max(0, Math.min(Number(offset) || 0, cols - 1));
+    if (o !== '' || text(node.orderRow[bp.offset])) setOrderCell(wb, node.orderRow, bp.offset, o);
+  }
+  if (width !== undefined) {
+    const start = effectiveLayout(wb, node, key).offset;
+    let w = width;
+    if (w !== '' && w !== 'full') w = Math.max(1, Math.min(Number(w) || 1, cols - start));
+    if (w !== 'full' && w !== '' && w === cols && !start) w = 'full';
+    node.orderRow[bp.span] = String(w);
+  }
+  return true;
 }
 
 /** Equality of two workbooks' content, ignoring key order and blank placeholder rows. */

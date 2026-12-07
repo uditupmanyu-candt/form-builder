@@ -48,3 +48,87 @@ body.fb-show-all-steps .form-container .fc-wizard-step {
   outline: 1px dashed currentcolor;
   outline-offset: 8px;
 }
+
+/* Layout mode (AEM layout mode): column guides, edge handles, drag and drop */
+body.fb-layout .form-container .fc-grid {
+  background-image: linear-gradient(to right, rgb(20 115 230 / 8%) 0, rgb(20 115 230 / 8%) 100%);
+}
+
+body.fb-layout main .fc-grid > [data-fb-key] {
+  position: relative;
+  cursor: grab;
+  outline: 1px dashed rgb(20 115 230 / 55%);
+  outline-offset: 2px;
+}
+
+body.fb-layout main .fc-grid > [data-fb-key].fb-selected {
+  outline: 2px solid #1473e6;
+}
+
+/* in Layout mode the form doesn't take input: clicks pick and drag items */
+body.fb-layout .form-container input,
+body.fb-layout .form-container select,
+body.fb-layout .form-container textarea,
+body.fb-layout .form-container button,
+body.fb-layout .form-container label,
+body.fb-layout .form-container a {
+  pointer-events: none;
+}
+
+.fb-handle {
+  display: none;
+}
+
+body.fb-layout .fb-handle {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: block;
+  width: 10px;
+  height: 28px;
+  margin-top: -14px;
+  cursor: ew-resize;
+  background: #1473e6;
+  border: 2px solid #fff;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 30%);
+}
+
+body.fb-layout .fb-handle-left {
+  left: -7px;
+}
+
+body.fb-layout .fb-handle-right {
+  right: -7px;
+}
+
+body.fb-layout [data-fb-size]::after {
+  content: attr(data-fb-size);
+  position: absolute;
+  top: -22px;
+  right: 0;
+  z-index: 3;
+  padding: 2px 6px;
+  font: 12px/1.4 system-ui, sans-serif;
+  color: #fff;
+  background: #1473e6;
+  border-radius: 3px;
+}
+
+body.fb-layout .fb-dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+
+.fb-drop-indicator {
+  position: fixed;
+  z-index: 10;
+  pointer-events: none;
+  background: #1473e6;
+  border-radius: 2px;
+}
+
+.fb-drop-indicator.is-into {
+  background: rgb(20 115 230 / 12%);
+  border: 2px dashed #1473e6;
+}
