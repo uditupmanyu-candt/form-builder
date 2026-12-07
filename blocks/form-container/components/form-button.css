@@ -55,3 +55,33 @@
 .form-container .fc-button.has-error .fc-status {
   color: var(--fc-error);
 }
+
+/* sample API only: the data a save sent */
+.form-container .fc-sent {
+  flex-basis: 100%;
+  min-width: 0;
+  font-size: var(--body-font-size-xs, 14px);
+}
+
+.form-container .fc-sent summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.form-container .fc-sent summary:focus-visible {
+  outline: 2px solid var(--fc-accent);
+  outline-offset: 2px;
+}
+
+.form-container .fc-sent pre {
+  margin: var(--gap-sm, 8px) 0 0;
+  padding: var(--gap-md, 12px);
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--fc-fg);
+  background: var(--fc-option-bg);
+  border: 1px solid var(--fc-field-border);
+  border-radius: var(--fc-radius);
+}

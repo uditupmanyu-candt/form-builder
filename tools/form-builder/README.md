@@ -172,6 +172,14 @@ to the form's own save. The builder flags a missing endpoint, an
 API ID that isn't in the apis tab, and picked fields the form doesn't have. Demo:
 `/udit/drafts/udit/presets/usta-feedback-and-submit` (page `form-demos/usta-feedback-and-submit`).
 
+## Seeing what a form sends
+
+With the sample API, a successful save shows a **What was sent (sample API)** box under the button
+with the exact data sent (never for a real API). The demo `/udit/drafts/udit/form-demos/what-is-sent`
+has one form per Load data / Saving setting: What is sent (fields / changed / everything loaded),
+Create empty objects, Send only this part of the data, Wrap the data in, Extra values to send
+(`static`, `urlParam`, `date`, `store`), Allow saving without changes.
+
 ## In the page or as a pop-up
 
 The form's **Display** settings (form row columns):
