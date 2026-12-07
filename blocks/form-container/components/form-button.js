@@ -60,6 +60,20 @@ export default async function create(row) {
     setStatus(message, isError = false) {
       status.textContent = message || '';
       el.classList.toggle('has-error', !!isError);
+      el.querySelector('.fc-sent')?.remove();
+    },
+    /** Sample API only: show the data a save sent, so authors can see what their settings do. */
+    showSent(sent) {
+      el.querySelector('.fc-sent')?.remove();
+      const box = document.createElement('details');
+      box.className = 'fc-sent';
+      box.open = true;
+      const summary = document.createElement('summary');
+      summary.textContent = 'What was sent (sample API)';
+      const pre = document.createElement('pre');
+      pre.textContent = JSON.stringify(sent, null, 2);
+      box.append(summary, pre);
+      el.append(box);
     },
   };
 }

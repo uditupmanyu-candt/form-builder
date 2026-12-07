@@ -698,6 +698,7 @@ export default async function decorate(block) {
           throw new Error(mapped?.value || '');
         }
         b.setStatus(`${b.successTitle || 'Sent'}${sample ? ' (sample API: kept in this browser)' : ''}`);
+        if (sample) b.showSent?.(payload); // what this button sent (never shown for a real API)
         // cleared fields start over: no messages until they are edited or sent again
         if (act.clear) {
           scope.forEach((c) => { c.setValue(null); edited.delete(c); c.el.classList.add('is-fresh'); });
@@ -831,6 +832,7 @@ export default async function decorate(block) {
         wizards.forEach((w) => w.done());
         dirty = false;
         button?.setStatus(`${button.successTitle || 'Saved'}${sample ? ' (sample API: kept in this browser)' : ''}`);
+        if (sample) button?.showSent?.(payload); // what the form sent (never shown for a real API)
         if (nextPage) continueToNext();
         else if (text(row['Redirect URL'])) window.location.href = text(row['Redirect URL']);
         else if (isTrue(row['Refresh Page After Submit'])) window.location.reload();

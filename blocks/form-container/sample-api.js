@@ -3,7 +3,8 @@
  * forms before the API is connected. A form uses it when its `API Base` is a path on this site
  * (e.g. /udit/drafts/udit/sample-api) instead of an API address.
  *
- * One sheet per endpoint, at the endpoint's own path under the base:
+ * One sheet per endpoint, at the endpoint's own path under the base, in lower case as Edge
+ * Delivery serves it (/v1/profile/schoolPartner → <base>/v1/profile/schoolpartner.json):
  *   GET /v1/profile/me          → <base>/v1/profile/me.json
  *   GET /v1/profile/me/account  → <base>/v1/profile/me/account.json
  * A sheet holds one row per sample user: `ID` (the test persona, e.g. pro-plus-approved), then the
@@ -25,6 +26,9 @@ const withJson = (path) => {
   const [p] = text(path).split(/[?#]/);
   return /\.json$/i.test(p) ? p : `${p}.json`;
 };
+// Edge Delivery serves every path in lower case (…/schoolPartner is at …/schoolpartner.json), while
+// API endpoints keep their own spelling (/v1/profile/schoolPartner): fetch the lower-case path
+const sheetUrl = (base, endpoint) => `${text(base)}${withJson(endpoint)}`.toLowerCase();
 const storeKey = (base, endpoint, user) => `fc-sample-api:${text(base)}${withJson(endpoint)}:${user}`;
 
 function setPath(obj, path, value) {
@@ -70,7 +74,7 @@ export function rowToObject(row) {
  * @returns {Promise<{ status: number, ok: boolean, json: any }>}
  */
 export async function sampleGet(base, endpoint, user, fetchJson) {
-  const sheet = await fetchJson(`${text(base)}${withJson(endpoint)}`);
+  const sheet = await fetchJson(sheetUrl(base, endpoint));
   if (!sheet) return { status: 404, ok: false, json: null };
   const rows = Array.isArray(sheet.data) ? sheet.data : null;
   if (!rows || !rows.length || !('ID' in rows[0])) return { status: 200, ok: true, json: sheet };
