@@ -1,0 +1,6 @@
+{
+  "about": "Site repos that get a copy of the form block (blocks/form-container/, scripts/visitor/). A change to those folders on main opens or updates a pull request on each repo below. coaching-usta is left out on purpose: it keeps its own, older form block.",
+  "sites": [
+    { "repo": "uditupmanyu-candt/usta-coaching", "branch": "main" }
+  ]
+}

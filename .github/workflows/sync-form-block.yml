@@ -1,0 +1,134 @@
+# Keeps every site's copy of the form block in step with this repo.
+#
+# When blocks/form-container/ or scripts/visitor/ change on main, this opens (or updates) one pull
+# request on each site repo in .github/form-block-sites.json, with an exact copy of both folders
+# and blocks/form-container/version.json (which commit of form-builder the copy is). Sites merge
+# when they are ready; nothing reaches a site until its pull request is merged.
+#
+# Needs the repository secret FORM_SYNC_TOKEN: a token that can push branches and open pull
+# requests on the site repos (fine-grained token or GitHub App: Contents and Pull requests,
+# read and write, on those repos only).
+#
+# Run by hand: Actions → "Sync form block to sites" → Run workflow (optionally one site repo).
+name: Sync form block to sites
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'blocks/form-container/**'
+      - 'scripts/visitor/**'
+      - '.github/form-block-sites.json'
+      - '.github/workflows/sync-form-block.yml'
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: 'Only this site repo (owner/repo). Blank = every site in .github/form-block-sites.json'
+        required: false
+        default: ''
+
+concurrency:
+  group: sync-form-block
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sites:
+    runs-on: ubuntu-latest
+    outputs:
+      sites: ${{ steps.list.outputs.sites }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        env:
+          ONLY: ${{ github.event.inputs.repo }}
+        run: |
+          sites=$(jq -c --arg only "$ONLY" \
+            '[.sites[] | select($only == "" or (.repo | ascii_downcase) == ($only | ascii_downcase))
+              | {repo, branch: (.branch // "main")}]' .github/form-block-sites.json)
+          echo "Sites: $sites"
+          if [ "$sites" = "[]" ] && [ -n "$ONLY" ]; then
+            echo "::error::$ONLY is not in .github/form-block-sites.json"; exit 1
+          fi
+          echo "sites=$sites" >> "$GITHUB_OUTPUT"
+
+  sync:
+    needs: sites
+    if: needs.sites.outputs.sites != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        site: ${{ fromJSON(needs.sites.outputs.sites) }}
+    env:
+      GH_TOKEN: ${{ secrets.FORM_SYNC_TOKEN }}
+      REPO: ${{ matrix.site.repo }}
+      BASE: ${{ matrix.site.branch }}
+      SYNC_BRANCH: form-builder-sync
+    steps:
+      - name: Check the token
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Add the repository secret FORM_SYNC_TOKEN (see the top of this workflow)."; exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          path: app
+
+      - name: Copy the form block into the site
+        id: copy
+        run: |
+          git clone --quiet --branch "$BASE" "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" site
+          cd site
+          git checkout --quiet -B "$SYNC_BRANCH"
+          # an exact copy: files removed in form-builder are removed here too
+          rm -rf blocks/form-container scripts/visitor
+          mkdir -p blocks scripts
+          cp -R ../app/blocks/form-container blocks/form-container
+          cp -R ../app/scripts/visitor scripts/visitor
+          SHORT=$(git -C ../app rev-parse --short HEAD)
+          printf '{\n  "source": "%s",\n  "commit": "%s",\n  "date": "%s"\n}\n' \
+            "${GITHUB_REPOSITORY}" "$(git -C ../app rev-parse HEAD)" \
+            "$(git -C ../app log -1 --format=%cI)" > blocks/form-container/version.json
+          git add -A blocks/form-container scripts/visitor
+          # version.json alone changing is not worth a pull request
+          if git diff --cached --quiet -- . ':(exclude)blocks/form-container/version.json'; then
+            echo "The site already has this form block: nothing to do."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # the sync branch already proposes exactly this block: don't push again
+          if git ls-remote --exit-code --heads origin "$SYNC_BRANCH" >/dev/null \
+            && git fetch --quiet origin "$SYNC_BRANCH" \
+            && git diff --cached --quiet FETCH_HEAD -- blocks/form-container scripts/visitor ':(exclude)blocks/form-container/version.json'; then
+            echo "The $SYNC_BRANCH branch already has this form block: not pushing again."
+          else
+            git -c user.name="form-builder sync" -c user.email="form-builder-sync@users.noreply.github.com" \
+              commit --quiet -m "Form block from ${GITHUB_REPOSITORY}@${SHORT}" \
+              -m "Exact copy of blocks/form-container/ and scripts/visitor/ from ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/$(git -C ../app rev-parse HEAD). Do not edit these folders here: change them in ${GITHUB_REPOSITORY}."
+            git push --quiet --force origin "$SYNC_BRANCH"
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "short=$SHORT" >> "$GITHUB_OUTPUT"
+
+      - name: Open or update the pull request
+        if: steps.copy.outputs.changed == 'true'
+        env:
+          SHORT: ${{ steps.copy.outputs.short }}
+        run: |
+          cd site
+          BODY="Updates this site's copy of the form block (\`blocks/form-container/\`, \`scripts/visitor/\`) to [${GITHUB_REPOSITORY}@${SHORT}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}).
+
+          Opened by the *Sync form block to sites* workflow in ${GITHUB_REPOSITORY}. Merge it when you want this site's forms to match Form Builder's preview. Don't edit these folders here: changes belong in ${GITHUB_REPOSITORY} and would be overwritten by the next sync."
+          BODY=$(printf '%s' "$BODY" | sed 's/^          //')
+          PR=$(gh pr list --repo "$REPO" --head "$SYNC_BRANCH" --base "$BASE" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$PR" ]; then
+            gh pr edit "$PR" --repo "$REPO" --title "Form block from ${GITHUB_REPOSITORY}@${SHORT}" --body "$BODY"
+            echo "Updated $REPO#$PR"
+          else
+            gh pr create --repo "$REPO" --base "$BASE" --head "$SYNC_BRANCH" \
+              --title "Form block from ${GITHUB_REPOSITORY}@${SHORT}" --body "$BODY"
+          fi
