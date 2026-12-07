@@ -1,0 +1,491 @@
+/* form-container — shared frame for all form components (components/*.css hold the rest) */
+
+/* All values the block and its components need are defined here, mapped to this site's
+   dark theme (styles/styles.css). A brand (brands/<brand>/brand.css) and its theme
+   (themes/<theme>/<theme>.css) restyle a form by setting these tokens on
+   `.form-container.fc-brand-<brand>` / `.fc-theme-<theme>` (see brands/brands.js).
+   Nothing relies on tokens from other blocks: the `form` block's CSS redefines
+   --border-color on :root and styles `main .form-container`
+   (its own section class), so neither may leak in. */
+.form-container {
+  --gap-xs: 4px;
+  --gap-sm: 8px;
+  --gap-md: 16px;
+  --gap-lg: 24px;
+  --gap-xl: 32px;
+  --gap-2xl: 48px;
+  --transition-fast: 0.2s ease;
+  --button-padding: 14px 22px;
+  --button-font-family: "Graphik Semibold", "Graphik Semibold Fallback", tahoma, arial, sans-serif;
+  --button-font-size: 18px;
+  --button-font-weight: 400;
+  --button-letter-spacing: 0;
+  --button-border-radius: 12px;
+  --button-transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+  --btn-shadow: transparent;
+  --fc-bg: var(--background-color, #000);
+  --fc-fg: var(--text-color, #fff);
+  --fc-muted: #c4c4c4;
+  --fc-field-bg: var(--background-color, #000);
+  --fc-field-border: #818a91;
+  --fc-option-bg: var(--usta-dark-panel, #2d2d2d);
+  --fc-accent: var(--usta-lime, #cfff05);
+  --fc-on-accent: #000;
+  --fc-error: #ff7a66;
+  --fc-radius: 4px;
+  --fc-gap: var(--gap-lg);
+  --fc-control-height: 52px;
+  --fc-control-padding: 12px 16px;
+  --fc-font-family: inherit;
+
+  font-family: var(--fc-font-family);
+  color: var(--fc-fg);
+}
+
+/* the `form` block's CSS paints `main .form-container` white (meant for its section) */
+main .form-container.block {
+  padding: var(--fc-block-padding, 0);
+  background-color: var(--fc-block-bg, transparent);
+  border-radius: var(--fc-block-radius, 0);
+}
+
+.form-container .fc-form + .fc-form {
+  margin-top: var(--gap-2xl);
+}
+
+/* AEM-style grid: columns per breakpoint from the container's Grid Columns (default 12);
+   each item spans --fc-span-m / -t / -d from the order tab */
+.form-container .fc-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--fc-grid-m, 12), minmax(0, 1fr));
+
+  /* 11 column gaps must fit a phone: 11 x 16px = 176px (32px gaps need 352px) */
+  gap: var(--fc-gap) var(--gap-md);
+}
+
+.form-container .fc-item {
+  grid-column: var(--fc-span-m, 1 / -1);
+  min-width: 0;
+}
+
+.form-container .fc-item[hidden],
+.form-container .fc-section[hidden] {
+  display: none;
+}
+
+.form-container .fc-section > .fc-title {
+  margin: var(--gap-md) 0 var(--gap-md);
+}
+
+.form-container .fc-form-body > .fc-title {
+  margin: 0 0 var(--gap-lg);
+}
+
+.form-container .fc-section-description {
+  margin-bottom: var(--gap-md);
+  color: var(--fc-muted);
+}
+
+.form-container .fc-section-description p {
+  margin: 0 0 var(--gap-sm);
+}
+
+/* label row: label + optional info button */
+.form-container .fc-label-row {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  margin-bottom: var(--gap-sm);
+}
+
+.form-container .fc-label {
+  font-size: var(--body-font-size-s);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.form-container legend.fc-label {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  padding: 0 40px 0 0;
+  margin-bottom: var(--gap-sm);
+}
+
+.form-container .fc-required {
+  color: var(--fc-accent);
+}
+
+.form-container .fc-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.form-container .fc-info {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  font: inherit;
+  font-size: var(--body-font-size-xs);
+  font-weight: 700;
+  line-height: 20px;
+  text-transform: none;
+  color: var(--fc-fg);
+  background: none;
+  border: 1px solid currentcolor;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.form-container .fc-info::before {
+  content: 'i';
+}
+
+.form-container .fc-help-message {
+  margin: 0 0 var(--gap-sm);
+  padding: var(--gap-sm) var(--gap-xs);
+  font-size: var(--body-font-size-s);
+  background: var(--fc-option-bg);
+  border-radius: var(--fc-radius);
+}
+
+.form-container .fc-description {
+  margin-bottom: var(--gap-sm);
+  font-size: var(--body-font-size-s);
+  color: var(--fc-muted);
+}
+
+.form-container .fc-description p {
+  margin: 0 0 var(--gap-sm);
+}
+
+/* shared control look (inputs and selects) */
+.form-container .fc-item input:not([type='radio'], [type='checkbox']),
+.form-container .fc-item select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--fc-control-height);
+  padding: var(--fc-control-padding);
+  font: inherit;
+  color: var(--fc-fg);
+  background: var(--fc-field-bg);
+  border: 1px solid var(--fc-field-border);
+  border-radius: var(--fc-radius);
+}
+
+.form-container .fc-item input:focus-visible,
+.form-container .fc-item select:focus-visible,
+.form-container .fc-item button:focus-visible {
+  outline: 2px solid var(--fc-accent);
+  outline-offset: 2px;
+}
+
+.form-container .fc-item.is-readonly input:not([type='radio'], [type='checkbox']),
+.form-container .fc-item.is-readonly select {
+  color: var(--fc-muted);
+  background: var(--fc-option-bg);
+  border-style: dashed;
+}
+
+.form-container .fc-item.is-locked .fc-label::after {
+  content: ' (locked)';
+  font-weight: 400;
+  text-transform: none;
+  color: var(--fc-muted);
+}
+
+/* errors: only after the user has interacted with the field (or tried to submit) */
+.form-container .fc-error {
+  display: none;
+  margin: var(--gap-sm) 0 0;
+  font-size: var(--body-font-size-s);
+  color: var(--fc-error);
+}
+
+.form-container .fc-error::before {
+  content: '⚠ ';
+}
+
+/* .is-fresh: fields a button just cleared start over (no messages until edited or sent again) */
+.form-container .fc-item:has(:user-invalid) .fc-error:not(:empty, .is-fresh *) {
+  display: block;
+}
+
+.form-container .fc-item input:user-invalid:not([type='radio'], [type='checkbox'], .is-fresh *),
+.form-container .fc-item select:user-invalid:not(.is-fresh *) {
+  border: 2px solid var(--fc-error);
+}
+
+/* signed-out / preview notice */
+.form-container .fc-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sm) var(--gap-lg);
+  margin-bottom: var(--gap-xl);
+  padding: var(--gap-md) var(--gap-lg);
+  background: var(--fc-option-bg);
+  border-left: 4px solid var(--fc-accent);
+  border-radius: var(--fc-radius);
+}
+
+.form-container .fc-notice[hidden] {
+  display: none;
+}
+
+.form-container .fc-notice p {
+  margin: 0;
+}
+
+.form-container .fc-signin {
+  font-weight: 700;
+  color: var(--fc-accent);
+}
+
+/* test persona (preview hosts only) and "couldn't load your details" (visitor data) */
+.form-container .fc-persona,
+.form-container .fc-visitor-error {
+  margin: 0 0 var(--gap-lg);
+  padding: var(--gap-sm) var(--gap-md);
+  font-size: var(--body-font-size-xs);
+  border-radius: var(--fc-radius);
+}
+
+.form-container .fc-persona {
+  color: #000;
+  background: #fff4cc;
+  border: 1px dashed #8a6d00;
+}
+
+.form-container .fc-visitor-error {
+  background: var(--fc-option-bg);
+  border-left: 4px solid var(--fc-accent);
+}
+
+/* links inside text (descriptions, notices) are underlined: never told apart by colour alone */
+.form-container .fc-section-description a,
+.form-container .fc-description a,
+.form-container .fc-notice p a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* pop-up (popup.js, form row "Open As" = popup): the brand's card becomes the pop-up */
+main .form-container.block.fc-has-popup {
+  min-height: 0;
+  padding: 0;
+  background-color: transparent;
+  border-radius: 0;
+}
+
+.form-container .fc-popup {
+  box-sizing: border-box;
+  width: min(1312px, calc(100% - 48px));
+  max-width: none;
+  max-height: calc(100% - 48px);
+  padding: var(--fc-block-padding, 24px);
+  overflow: auto;
+  color: var(--fc-fg);
+  background: var(--fc-block-bg, var(--fc-bg));
+  border: 0;
+  border-radius: var(--fc-block-radius, var(--fc-radius));
+}
+
+.form-container .fc-popup::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+.form-container .fc-popup-close {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  float: right;
+  width: 44px;
+  height: 44px;
+  margin: -8px -8px 0 0;
+  padding: 0;
+  font-size: 32px;
+  line-height: 1;
+  color: var(--fc-fg);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.form-container .fc-popup-launch {
+  min-height: 48px;
+  padding: var(--button-padding);
+  font-family: var(--button-font-family);
+  font-size: var(--button-font-size);
+  text-transform: uppercase;
+  color: var(--fc-on-accent);
+  background: var(--fc-accent);
+  border: 2px solid var(--fc-accent);
+  border-radius: var(--button-border-radius);
+  cursor: pointer;
+}
+
+.form-container .fc-popup-close:focus-visible,
+.form-container .fc-popup-launch:focus-visible {
+  outline: 2px solid var(--fc-focus, var(--fc-accent)); /* a brand on a light card sets --fc-focus */
+  outline-offset: 2px;
+}
+
+/* the Form Builder preview: shown in place, marked as a pop-up */
+.form-container .fc-popup-note {
+  margin: 0 0 var(--gap-sm);
+  font-size: var(--body-font-size-xs);
+  color: var(--fc-muted);
+}
+
+.form-container .fc-popup-inline {
+  width: auto;
+  max-height: none;
+  margin: 0 auto;
+  box-shadow: 0 0 0 1px var(--fc-muted), 0 12px 32px rgb(0 0 0 / 35%);
+}
+
+/* wizard (wizard.js): one step at a time; `hidden` stays reserved for "Show when" rules */
+.form-container .fc-step-inactive,
+.form-container .fc-wizard-wait,
+.form-container .fc-wizard-nav > .fc-wizard-wait {
+  display: none; /* the nav form also beats a button's own display (form-button.css) */
+}
+
+.form-container .fc-wizard-progress {
+  margin-bottom: var(--gap-lg);
+}
+
+.form-container .fc-wizard-counter {
+  margin: 0;
+  font-size: var(--body-font-size-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fc-muted);
+}
+
+.form-container .fc-wizard-dots {
+  display: flex;
+  gap: var(--gap-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.form-container .fc-wizard-dots li {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--fc-accent);
+  border-radius: 50%;
+}
+
+.form-container .fc-wizard-dots li.is-done,
+.form-container .fc-wizard-dots li.is-current {
+  background: var(--fc-accent);
+}
+
+.form-container .fc-wizard-dots li.is-current {
+  width: 24px;
+  border-radius: 5px;
+}
+
+.form-container .fc-wizard-bar {
+  height: 6px;
+  margin-top: var(--gap-sm);
+  background: var(--fc-option-bg);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.form-container .fc-wizard-bar::after {
+  content: "";
+  display: block;
+  width: var(--fc-progress, 0);
+  height: 100%;
+  background: var(--fc-accent);
+  transition: width var(--transition-fast);
+}
+
+.form-container .fc-wizard-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-md);
+  align-items: center;
+  margin-top: var(--gap-xl);
+}
+
+.form-container .fc-wizard-nav[hidden] {
+  display: none;
+}
+
+.form-container .fc-wizard-button {
+  min-height: 48px;
+  padding: var(--button-padding);
+  font-family: var(--button-font-family);
+  font-size: var(--button-font-size);
+  text-transform: uppercase;
+  border: 2px solid var(--fc-accent);
+  border-radius: var(--button-border-radius);
+  cursor: pointer;
+}
+
+.form-container .fc-wizard-next {
+  color: var(--fc-on-accent);
+  background: var(--fc-accent);
+}
+
+.form-container .fc-wizard-back {
+  color: var(--fc-fg);
+  background: transparent;
+}
+
+.form-container .fc-wizard-button[hidden] {
+  display: none;
+}
+
+.form-container .fc-wizard-button:focus-visible,
+.form-container .fc-wizard-step > .fc-title:focus-visible {
+  outline: 2px solid var(--fc-accent);
+  outline-offset: 2px;
+}
+
+.form-container .fc-wizard-step > .fc-title:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.form-container .fc-step-error {
+  margin: var(--gap-md) 0 0;
+  color: var(--fc-error);
+}
+
+.form-container .fc-step-error:empty {
+  display: none;
+}
+
+@media (width >= 768px) {
+  .form-container .fc-grid {
+    grid-template-columns: repeat(var(--fc-grid-t, 12), minmax(0, 1fr));
+    column-gap: var(--gap-xl);
+  }
+
+  .form-container .fc-item {
+    grid-column: var(--fc-span-t, 1 / -1);
+  }
+}
+
+@media (width >= 1024px) {
+  .form-container .fc-grid {
+    grid-template-columns: repeat(var(--fc-grid-d, 12), minmax(0, 1fr));
+  }
+
+  .form-container .fc-item {
+    grid-column: var(--fc-span-d, 1 / -1);
+  }
+}

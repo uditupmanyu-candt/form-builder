@@ -1,0 +1,83 @@
+/* "Forms" library plugin (narrow panel in the page editor) */
+.fl-app {
+  padding: 12px;
+}
+
+.fl-title {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.fl-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 12px 0;
+  border-bottom: 1px solid var(--fb-line);
+}
+
+.fl-tab {
+  padding: 6px 10px;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+
+.fl-tab[aria-selected='true'] {
+  font-weight: 700;
+  border-bottom-color: var(--fb-accent);
+}
+
+.fl-panel {
+  display: grid;
+  gap: 8px;
+}
+
+.fl-panel input[type='text'] {
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid #b3b3b3;
+  border-radius: 4px;
+}
+
+.fl-panel .fb-row input[type='text'] {
+  flex: 1;
+  width: auto;
+}
+
+.fl-wide {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+  text-align: center;
+  text-decoration: none;
+}
+
+.fl-more > summary {
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.fl-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fl-list li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--fb-line);
+}
+
+.fl-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

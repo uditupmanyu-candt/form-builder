@@ -1,0 +1,24 @@
+/* form date — Month / Day / Year dropdowns */
+.form-container .fc-date-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.form-container .fc-date-parts {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1.4fr;
+  gap: var(--gap-sm);
+}
+
+.form-container .fc-date-part-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: var(--body-font-size-xs);
+  color: var(--fc-muted);
+}
+
+.form-container .fc-date select {
+  padding-right: 12px;
+}

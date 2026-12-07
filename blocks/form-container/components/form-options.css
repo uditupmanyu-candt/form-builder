@@ -1,0 +1,99 @@
+/* form options — radio / checkbox cards (label left, control right, like the source) */
+.form-container .fc-options-group {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.form-container .fc-options-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+}
+
+.form-container .fc-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-md);
+  min-height: var(--fc-control-height);
+  padding: var(--fc-control-padding);
+  background: var(--fc-option-bg);
+  border: 1px solid transparent;
+  border-radius: var(--fc-radius);
+  cursor: pointer;
+}
+
+.form-container .fc-option input {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--fc-accent);
+  cursor: pointer;
+}
+
+.form-container .fc-option:has(input:checked) {
+  border-color: var(--fc-accent);
+}
+
+.form-container .fc-option:has(input:disabled) {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.form-container .fc-options:not(.is-fresh):has(:user-invalid) .fc-option {
+  border-color: var(--fc-error);
+}
+
+/* collapsible on mobile */
+.form-container .fc-collapse {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.form-container .fc-collapse::before {
+  content: '';
+  display: block;
+  width: 10px;
+  height: 10px;
+  margin: auto;
+  border-right: 2px solid var(--fc-fg);
+  border-bottom: 2px solid var(--fc-fg);
+  transform: rotate(45deg);
+  transition: transform var(--transition-fast);
+}
+
+.form-container .fc-collapse[aria-expanded='true']::before {
+  transform: rotate(-135deg);
+}
+
+.form-container .fc-options.is-collapsed .fc-options-list,
+.form-container .fc-options.is-collapsed .fc-description {
+  display: none;
+}
+
+@media (width >= 768px) {
+  .form-container .fc-collapse {
+    display: none;
+  }
+
+  .form-container .fc-options.is-collapsed .fc-options-list {
+    display: flex;
+  }
+
+  .form-container .fc-options.is-collapsed .fc-description {
+    display: block;
+  }
+}

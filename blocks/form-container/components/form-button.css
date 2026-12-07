@@ -1,0 +1,87 @@
+/* form button — submit / reset, optionally sticky */
+.form-container .fc-button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-md);
+}
+
+.form-container .fc-button.is-sticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: var(--gap-md) 0;
+  background: var(--fc-bg);
+  border-top: 1px solid var(--fc-field-border);
+}
+
+.form-container .fc-button-control {
+  padding: var(--button-padding);
+  font-family: var(--button-font-family);
+  font-size: var(--button-font-size);
+  font-weight: var(--button-font-weight);
+  letter-spacing: var(--button-letter-spacing);
+  text-transform: uppercase;
+  color: var(--fc-on-accent);
+  background: var(--fc-accent);
+  border: 2px solid var(--fc-accent);
+  border-radius: var(--button-border-radius);
+  box-shadow: 3px 3px 0 var(--btn-shadow);
+  cursor: pointer;
+  transition: var(--button-transition);
+}
+
+.form-container .fc-button-control:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+  box-shadow: none;
+}
+
+.form-container .fc-button-control:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 5px 5px 0 var(--btn-shadow);
+}
+
+.form-container .fc-button-control:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow: 0 0 0 var(--btn-shadow);
+}
+
+.form-container .fc-status {
+  margin: 0;
+  font-weight: 700;
+}
+
+.form-container .fc-button.has-error .fc-status {
+  color: var(--fc-error);
+}
+
+/* sample API only: the data a save sent */
+.form-container .fc-sent {
+  flex-basis: 100%;
+  min-width: 0;
+  font-size: var(--body-font-size-xs, 14px);
+}
+
+.form-container .fc-sent summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.form-container .fc-sent summary:focus-visible {
+  outline: 2px solid var(--fc-accent);
+  outline-offset: 2px;
+}
+
+.form-container .fc-sent pre {
+  margin: var(--gap-sm, 8px) 0 0;
+  padding: var(--gap-md, 12px);
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--fc-fg);
+  background: var(--fc-option-bg);
+  border: 1px solid var(--fc-field-border);
+  border-radius: var(--fc-radius);
+}
