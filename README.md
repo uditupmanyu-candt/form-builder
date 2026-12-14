@@ -34,6 +34,9 @@ are changed. The copies are never edited in the site repos.
 - **Needs** the repository secret `FORM_SYNC_TOKEN`: a fine-grained token (or GitHub App) with
   *Contents* and *Pull requests* read and write on the site repos only.
 
+**Styling forms for a brand:** [DESIGN-TOKENS.md](DESIGN-TOKENS.md) lists every design token with
+its default and what it changes, with a brand.css / theme template to copy.
+
 Brands and themes are defined in the organisation's **org sheet**
 (`/configs/form-builder-org` in this site's own content, in Document Authoring), not in code.
 Each site keeps its own Form Builder sheet (`/configs/form-builder`: presets, personas, APIs,

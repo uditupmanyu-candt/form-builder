@@ -297,7 +297,8 @@ sheet is read from the local copy `/configs/form-builder-org.json`.
   (AEM Code Sync), push its `brand.css` (tokens on `.form-container.fc-brand-<brand>`) and themes,
   then add a `brands` row (Repo = `uditupmanyu-candt/<repo>`) and its `themes` rows. If the brand
   has JS, its site must allow the other sites to load scripts from it (see below).
-- **Tokens** a brand or theme sets (from `form-container.css`): colours, `--fc-radius`,
+- **Tokens**: the full list, with defaults and a template to copy, is in
+  [DESIGN-TOKENS.md](../../DESIGN-TOKENS.md). In short, a brand or theme sets (from `form-container.css`): colours, `--fc-radius`,
   `--button-border-radius`, `--fc-control-height`, `--fc-control-padding`, `--fc-font-family`,
   and the card frame (`--fc-block-bg`, `--fc-block-padding`, `--fc-block-radius`). Use the project
   breakpoints (768 / 1024 / 1280, `min-width` only).
