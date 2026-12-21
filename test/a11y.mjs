@@ -17,7 +17,7 @@ import { start } from './serve.mjs';
 const require = createRequire(import.meta.url);
 const AXE = require.resolve('axe-core/axe.min.js');
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
-const DEFAULT_FORMS = ['/samples/default-fields.json'];
+const DEFAULT_FORMS = ['/samples/default-fields.json', '/samples/lookup-cascading.json', '/samples/public-contact.json', '/samples/wizard.json'];
 const PERSONA = 'pro-plus-approved';
 
 const forms = process.argv.slice(2).filter((a) => a.startsWith('/'));

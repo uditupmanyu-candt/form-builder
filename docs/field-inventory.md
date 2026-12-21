@@ -160,7 +160,7 @@ pop-up display with `#link` opening; brands / themes from one org sheet.
 | **Text for screen readers** | Accessibility tab | Aria Label (form row only); labels / errors wired with `aria-describedby` | **Partial** | **Defer** per-field override |
 | **Hide / Disable component** | Basic tab | Conditions (+ leave out), Make read only / Readonly | **Built** (hide), **Partial** (disable = read only) | Keep |
 
-## 3. Phases A, B and C: done
+## 3. Phases A–D: done
 
 Built on `feature/fb-phase-a-fields`: strict `phone` per country with `tel` unchanged; Name
 (First + Last name pair) and Date of birth defaults with autofill and their own checks; the
@@ -187,3 +187,12 @@ answers and a copy to the visitor, a row in a sheet of the site, and a signed we
 the submit service (`services/submit-service`, Adobe App Builder) that reads its actions from
 the published form and re-checks every answer with the block's own rules. Details:
 tools/form-builder/README.md, "Also send to", and services/submit-service/README.md.
+
+Phase D (`feature/fb-phase-d-verify`): everything checked together.
+- Lint, unit, browser and accessibility checks on the four samples (default fields,
+  lookup + cascading, public, wizard).
+- The builder preview checked as every test persona.
+- Every existing site form compared with `main`, both how it renders and what it sends.
+- One fix: a wizard's robot check now shows on its last step only.
+
+Summary: docs/whats-new.md.
