@@ -773,7 +773,19 @@ export default async function decorate(block) {
     const usesService = !!(service.url || service.problem);
     if (captcha) {
       const first = buttons.find((b) => !b.el.hidden) || buttons[0];
-      if (first) first.el.before(captcha.el);
+      const wizardNav = first?.el.closest('.fc-wizard-nav');
+      if (wizardNav) {
+        // a wizard: above its Back / Next bar, shown with the last step's button only (a token
+        // expires after a few minutes: it isn't asked for on step 1)
+        wizardNav.before(captcha.el);
+        const sync = () => {
+          captcha.el.hidden = wizardNav.hidden || first.el.classList.contains('fc-wizard-wait');
+        };
+        sync();
+        const watch = new MutationObserver(sync);
+        watch.observe(first.el, { attributes: true, attributeFilter: ['class'] });
+        watch.observe(wizardNav, { attributes: true, attributeFilter: ['hidden'] });
+      } else if (first) first.el.before(captcha.el);
       else top.grid.append(captcha.el);
     }
     /** The robot check isn't done: say so (on the button and by the check), don't send. */

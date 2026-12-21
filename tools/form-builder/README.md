@@ -360,7 +360,8 @@ form that saves.
 
 **Robot check** (`Captcha`): `turnstile` (Cloudflare Turnstile) or `recaptcha` (Google
 reCAPTCHA v2).
-- It appears before the form's first button, with the site key from the site settings
+- It appears before the form's first button (in a wizard: above Back / Next, on the last step
+  only, because a token expires after a few minutes), with the site key from the site settings
   (`turnstile-site-key` / `recaptcha-site-key`).
 - Its token is sent with the answers as `captchaToken` (`Captcha Field` to rename it). Sending
   waits until the check is done (`captcha-required`). A check that can't load blocks sending
@@ -435,6 +436,29 @@ and (as for every public form) a public form without a robot check.
 
 Sample: `samples/public-contact.json` (public, robot check, long text, two hidden values, consent,
 optional file).
+
+Sample of everything together: `samples/wizard.json`, "Coach sign-up". It is a public
+three-step wizard with:
+- default fields: name, email, phone and date of birth;
+- a show-when rule;
+- a cascading Country → State list;
+- a school lookup;
+- long text, a file, a hidden value and consent;
+- the robot check on the last step;
+- saving to the sample API.
+
+**Columns the new field types share with the older ones.** These work the same way as on a text
+field. A ✓ means the tab has the column.
+
+| Column | Meaning | `form-lookup` | `form-consent` | `form-file` | `form-hidden` |
+|---|---|---|---|---|---|
+| `Required`, `Required Message` | Must be answered (ticked, a file chosen), and the message shown when it isn't | ✓ | ✓ | ✓ | |
+| `Hide Label` | The label is read by screen readers only | ✓ | | ✓ | |
+| `Input Placeholder` | Hint text in the empty field | ✓ | | | |
+| `Help Message` | The ⓘ help next to the label | ✓ | | ✓ | |
+| `Make read only`, `Lock if API not empty` | Read only (always, or once pre-filled) | ✓ | | | |
+| `Conditions`, `Logical Operator`, `When hidden for visitor` | Show-when rule. A hidden field is not sent, and not checked by the submit service | ✓ | ✓ | ✓ | ✓ |
+| `Validator` | A brand check (brand.js) | ✓ | ✓ | ✓ | |
 
 ## Lookup (type-ahead search)
 
