@@ -12,6 +12,9 @@
  *     Properties ......... Get data from (api | none), Populate HTTP method (GET | POST),
  *                          Data Pre-population Endpoint, Submit HTTP method (POST | PUT | PATCH),
  *                          Data Submission Endpoint
+ *     Also send to ....... Email To, Email Subject, Email Reply-To Field, Email Copy To Field,
+ *                          Attach PDF, Sheet, Webhook, Submit Service (the submit service:
+ *                          submit-service.js and services/submit-service)
  *     Post Submission .... Redirect URL, Refresh Page After Submit, Clear Form After Submit
  *     Submission Payload . Post Body Map, Submit Data Path, Submit Data Name,
  *                          Additional Payload Mapping, Init Array Elements, Submit Pristine Form
@@ -66,8 +69,18 @@ import {
   brandAssets, loadOrgBrands, mergeHooks, resolveBrand,
 } from './brands/brands.js';
 import { isSampleApi, sampleGet, sampleSave } from './sample-api.js';
+import { msg } from './messages.js';
+import { loadSiteConfig, siteLists, siteSettings } from './site-config.js';
+import { fetchSheetAll } from './options.js';
+import { attachBrandCheck } from './validators.js';
+import { buildRequest, describeFiles, requestSettings } from './submit.js';
+import { PROVIDERS, captchaOf, mountCaptcha } from './captcha.js';
+import {
+  SERVICE_MAX_BYTES, fileBytes, formPathOf, serviceFor, serviceOutcome, serviceRequest,
+} from './submit-service.js';
 
-const COMPONENTS = ['form-text', 'form-dropdown', 'form-options', 'form-date', 'form-button'];
+const COMPONENTS = ['form-text', 'form-dropdown', 'form-options', 'form-date', 'form-lookup',
+  'form-consent', 'form-file', 'form-hidden', 'form-button'];
 const RULE_TABS = ['form-container', ...COMPONENTS];
 const VISITOR = 'visitor.';
 const isVisitorName = (name) => text(name).startsWith(VISITOR);
@@ -186,7 +199,19 @@ async function request(url, init) {
   }
 }
 const kindOf = (value) => text(value).replace(/[\s_]+/g, '-').toLowerCase();
-const clone = (obj) => JSON.parse(JSON.stringify(obj ?? {}));
+const isFile = (v) => typeof File !== 'undefined' && v instanceof File;
+/** A copy of answers / loaded data, like a JSON round trip, except that a File stays itself. */
+const clone = (obj) => {
+  const copy = (v) => {
+    if (Array.isArray(v)) return v.map((x) => (x === undefined ? null : copy(x)));
+    if (v && typeof v === 'object' && !isFile(v)) {
+      return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)
+        .map(([k, x]) => [k, copy(x)]));
+    }
+    return v;
+  };
+  return copy(obj ?? {});
+};
 
 /**
  * Where an item sits on its container's grid, per breakpoint (the AEM layout grid):
@@ -251,7 +276,9 @@ export default async function decorate(block) {
   const source = link ? new URL(link.getAttribute('href'), window.location.href).href : '';
   block.textContent = '';
   if (!source) return;
-  let workbook = await fetchJson(source);
+  // the site's messages and settings (default-country …) load alongside the form's sheet
+  const [loaded] = await Promise.all([fetchJson(source), loadSiteConfig()]);
+  let workbook = loaded;
   if (!workbook) return;
 
   /* ---- sub-forms (form include): put their content in place first ---- */
@@ -350,17 +377,42 @@ export default async function decorate(block) {
   const authToken = (c) => (persona ? '' : getToken({ key: inherited(c, 'Auth Token Key') }));
   // the sample API (sheets standing in for the real API, see sample-api.js): who is asking
   const sampleUser = persona?.name || '';
+  // the form's current answers, for option lists that read them (set per form below)
+  const answersOf = new Map();
+  /**
+   * Option lists (options.js): a sheet is read in full and filtered here; an API gets the params
+   * as a query (GET) or a JSON body (POST), with the sign-in; the sample API answers from its
+   * sheets (filtered here); an https:// address (a registered list) is called without sign-in.
+   */
+  const optionsRequest = (c) => async ({
+    kind, url, method, params,
+  }) => {
+    if (kind === 'sheet') return { json: await fetchSheetAll(url, fetchJson), filter: true };
+    const base = inherited(c, 'API Base');
+    const absolute = /^https:\/\//i.test(url);
+    if (!absolute && isSampleApi(base)) {
+      const r = await sampleGet(base, url, sampleUser, (u) => fetchSheetAll(u, fetchJson));
+      return { json: r.ok ? r.json : null, filter: true };
+    }
+    const target = absolute ? url : `${base}${url}`;
+    const token = absolute ? '' : authToken(c);
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    let r;
+    if (method === 'POST') {
+      const body = {};
+      params.forEach(([k, v]) => setPath(body, k, v));
+      r = await request(target, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    } else {
+      const query = new URLSearchParams(params).toString();
+      const sep = target.includes('?') ? '&' : '?';
+      r = await request(query ? `${target}${sep}${query}` : target, token ? { headers } : undefined);
+    }
+    return { json: r.ok ? r.json : null, filter: false };
+  };
   const ctxFor = (c) => ({
-    fetchSheet: (url) => fetchJson(url),
-    fetchApi: async (path) => {
-      if (isSampleApi(inherited(c, 'API Base'))) {
-        const r = await sampleGet(inherited(c, 'API Base'), path, sampleUser, fetchJson);
-        return r.ok ? r.json : null;
-      }
-      const token = authToken(c);
-      const r = await request(`${inherited(c, 'API Base')}${path}`, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
-      return r.ok ? r.json : null;
-    },
+    request: optionsRequest(c),
+    lists: siteLists(),
+    values: () => answersOf.get(topOf(c))?.() || {},
   });
 
   const orderRows = sheetRows(workbook, 'order');
@@ -379,19 +431,15 @@ export default async function decorate(block) {
     const component = await create(def, ctxFor(container));
     // a brand check named in the `Validator` cell runs after the field's own checks
     const check = brand.hooks.validators?.[text(def.Validator)];
+    // (it may be asynchronous, and reads the form's current answers: validators.js)
     if (typeof check === 'function' && typeof component.message === 'function') {
-      const own = component.message.bind(component);
-      component.message = function message() {
-        const msg = own();
-        if (msg || this.readonly || this.el.hidden) return msg;
-        try {
-          return String(check(this.getValue(), hookCtx) || '');
-        } catch (e) {
-          // eslint-disable-next-line no-console
-          console.warn(`form-container brand "${brand.id}": validator ${text(def.Validator)} failed`, e);
-          return '';
-        }
-      };
+      attachBrandCheck(component, check, {
+        context: () => Object.freeze({
+          ...hookCtx, field: component.name, values: answersOf.get(topOf(container))?.() || {},
+        }),
+        // eslint-disable-next-line no-console
+        warn: (e) => console.warn(`form-container brand "${brand.id}": validator ${text(def.Validator)} failed`, e),
+      });
     }
     return { row, container, component };
   }));
@@ -435,10 +483,19 @@ export default async function decorate(block) {
     form.append(top.el);
     block.append(form);
 
-    const components = top.components.filter((c) => c.controls.length);
+    // a list waiting for the field it depends on has no controls yet, but is a field
+    const components = top.components.filter((c) => c.controls.length || c.reloadOptions);
     const buttons = top.components.filter((c) => c.kind === 'form-button');
     const byControl = new WeakMap();
     components.forEach((c) => c.controls.forEach((ctrl) => byControl.set(ctrl, c)));
+
+    /* who may send it: Requires Sign-in (blank = yes, as before); false = anyone */
+    const requiresSignIn = !/^(false|no|0|off)$/i.test(text(row['Requires Sign-in']));
+    const signedOutNotice = () => {
+      if (requiresSignIn) notice.dataset.mode = notice.dataset.mode || 'signed-out';
+    };
+    // the sample API keeps a signed-out visitor's save of a public form as "anonymous"
+    const saveAs = () => (!requiresSignIn && (!sampleUser || sampleUser === 'signed-out') ? 'anonymous' : sampleUser);
 
     /* prefill */
     const token = authToken(top);
@@ -456,7 +513,7 @@ export default async function decorate(block) {
     } else if (/^api$/i.test(text(row['Get data from'])) && endpoint && isSampleApi(inherited(top, 'API Base'))) {
       // the sample API: the previewed user's row of the endpoint's sheet (signed out = 401)
       const r = await sampleGet(inherited(top, 'API Base'), endpoint, sampleUser, fetchJson);
-      if (r.status === 401) notice.dataset.mode = notice.dataset.mode || 'signed-out';
+      if (r.status === 401) signedOutNotice();
       else {
         signedIn = true;
         data = (r.ok && r.json) || {};
@@ -480,7 +537,7 @@ export default async function decorate(block) {
       });
       if (r.status === 401) { // the sign-in expired: signed out, not a blank form
         signedIn = false;
-        notice.dataset.mode = notice.dataset.mode || 'signed-out';
+        signedOutNotice();
       } else data = (r.ok && r.json) || {};
     } else if (token) {
       signedIn = true;
@@ -489,7 +546,7 @@ export default async function decorate(block) {
       applySample(data, sample);
       notice.dataset.mode = 'preview';
     } else {
-      notice.dataset.mode = notice.dataset.mode || 'signed-out';
+      signedOutNotice();
     }
     const remap = parseArrowMap(row['Prepopulated Map']);
     if (remap.length) {
@@ -507,11 +564,69 @@ export default async function decorate(block) {
       if (c.lockIfFilled && !isEmptyValue(value)) {
         c.setReadonly(true);
         c.el.classList.add('is-locked');
+        c.el.querySelector('.fc-label')?.setAttribute('data-locked', ` ${msg('locked')}`);
       }
     });
 
+    /* cascading option lists: lists whose request reads other answers (Request Params
+       `store:field`) load now, parents first, with the pre-filled answers; then again when a
+       field they read changes. A choice that is no longer offered is cleared. */
+    const answers = () => {
+      const out = clone(data);
+      components.forEach((c) => {
+        if (c.name && !isVisitorName(c.name) && !c.el.hidden) setPath(out, c.name, c.getValue());
+      });
+      return out;
+    };
+    answersOf.set(top, answers);
+    // a lookup's Fill Map: picking a result fills other fields (rules see it as an edit)
+    components.filter((c) => 'fillField' in c).forEach((c) => {
+      c.fillField = (name, value) => {
+        const target = components.find((x) => x !== c && x.name === name);
+        if (!target || target.readonly) return;
+        target.setValue(value ?? null);
+        target.controls[0]?.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+    });
+    const listsReading = (name) => components
+      .filter((c) => c.reloadOptions && c.dependsOn?.includes(name));
+    const register = (c) => c.controls.forEach((ctrl) => byControl.set(ctrl, c));
+    const reloadList = async (c) => {
+      await c.reloadOptions(answers());
+      register(c);
+      if (c.readonly) c.setReadonly(true);
+    };
+    /** Reload the lists that read `name`, then the lists reading those (once each). */
+    const cascade = async (name, seen = new Set()) => {
+      await Promise.all(listsReading(name).filter((c) => !seen.has(c)).map(async (c) => {
+        seen.add(c);
+        const before = JSON.stringify(c.getValue() ?? null);
+        await reloadList(c);
+        c.validate();
+        if (JSON.stringify(c.getValue() ?? null) !== before) await cascade(c.name, seen);
+      }));
+    };
+    const dependent = components.filter((c) => c.reloadOptions && c.dependsOn?.length);
+    const loadDependent = async () => {
+      const done = new Set();
+      const prefilled = data; // the answers to put back once each list has its options
+      // parents first: a list waits until the lists it reads have loaded (a few rounds at most)
+      for (let round = 0; round < dependent.length && done.size < dependent.length; round += 1) {
+        const ready = dependent.filter((c) => !done.has(c) && c.dependsOn
+          .every((n) => !dependent.some((d) => d.name === n && !done.has(d))));
+        const batch = ready.length ? ready : dependent.filter((c) => !done.has(c)); // a loop: all
+        // eslint-disable-next-line no-await-in-loop
+        await Promise.all(batch.map(async (c) => {
+          await reloadList(c);
+          c.setValue(getPath(prefilled, c.name), { fromApi: true });
+          done.add(c);
+        }));
+      }
+    };
+    if (dependent.length) await loadDependent();
+
     // what was loaded, to tell which fields the visitor changed (Send back: changed fields)
-    const snapshot = (c) => JSON.stringify(c.getValue() ?? null);
+    const snapshot = (c) => (c.snapshot ? c.snapshot() : JSON.stringify(c.getValue() ?? null));
     let initial = new Map(components.map((c) => [c, snapshot(c)]));
 
     /* conditions (components and sections) */
@@ -602,6 +717,12 @@ export default async function decorate(block) {
         updateVisibility();
         components.forEach((c) => c.validate());
         syncAria(e.target);
+        if (comp.name && listsReading(comp.name).length) {
+          cascade(comp.name).then(() => {
+            updateVisibility();
+            setButtons();
+          });
+        }
       } else if (e.target.hasAttribute('aria-invalid')) {
         syncAria(e.target);
       }
@@ -614,6 +735,8 @@ export default async function decorate(block) {
       comp.applyTransform?.();
       comp.validate();
       syncAria(e.target);
+      // an asynchronous brand check runs now (not after the typing pause)
+      comp.validateAsync?.().then(() => syncAria(e.target));
     });
     // inline messages replace the browser bubbles; focus the first invalid field
     let focusPending = false;
@@ -632,8 +755,54 @@ export default async function decorate(block) {
         dirty = false;
         setButtons();
         updateVisibility();
+        if (dependent.length) loadDependent().then(updateVisibility);
       });
     });
+
+    /* robot check (Captcha on the form row): before the first button */
+    // the builder preview (and a test persona): nothing real is sent from there
+    const inPreview = !!persona || window.location.pathname.startsWith('/tools/form-builder');
+    const captchaId = captchaOf(row);
+    const captcha = captchaId ? mountCaptcha({
+      provider: captchaId,
+      siteKey: siteSettings()[PROVIDERS[captchaId].keySetting],
+      preview: inPreview, // a placeholder
+    }) : null;
+    /* Also send to (Email To, Sheet, Webhook): the submit service; it checks the robot token */
+    const service = serviceFor(row, siteSettings());
+    const usesService = !!(service.url || service.problem);
+    if (captcha) {
+      const first = buttons.find((b) => !b.el.hidden) || buttons[0];
+      if (first) first.el.before(captcha.el);
+      else top.grid.append(captcha.el);
+    }
+    /** The robot check isn't done: say so (on the button and by the check), don't send. */
+    const captchaStops = (b) => {
+      const problem = captcha?.required ? captcha.problem() : '';
+      if (!problem) return false;
+      captcha.showProblem(problem);
+      b?.setStatus(problem, true);
+      return true;
+    };
+    const withCaptcha = (payload) => {
+      if (captcha?.required && payload && typeof payload === 'object') {
+        setPath(payload, text(row['Captcha Field']) || 'captchaToken', captcha.token());
+      }
+      return payload;
+    };
+
+    /** Send a save: GET as a query, else the Body Format; Request Headers; the sign-in token. */
+    const send = async (url, method, payload) => {
+      const { headers, format } = requestSettings(row, answers());
+      const req = buildRequest({
+        url, method, payload, format, headers, token: authToken(top),
+      });
+      try {
+        return await request(req.url, req.init);
+      } finally {
+        captcha?.reset(); // a token is good for one send
+      }
+    };
 
     /* per-button actions (form-button.js `action`): an API of its own, part of the form's data */
     const scopeOf = (b) => {
@@ -653,6 +822,7 @@ export default async function decorate(block) {
       const scope = scopeOf(b);
       quietOutside(scope);
       scope.forEach((c) => c.applyTransform?.());
+      await Promise.all(scope.map((c) => c.validateAsync?.()));
       const invalid = scope.filter((c) => !c.validate());
       scope.forEach((c) => c.controls.forEach(syncAria));
       if (invalid.length) {
@@ -664,16 +834,16 @@ export default async function decorate(block) {
       const target = act.endpoint || text(row['Data Submission Endpoint']);
       const method = act.endpoint ? act.method : (text(row['Submit HTTP method']).toUpperCase() || 'POST');
       if (!target) {
-        b.setStatus('This button has no API to send to yet.', true);
+        b.setStatus(msg('button-no-api'), true);
         return;
       }
       const sample = isSampleApi(base);
       if (persona && !sample) {
-        b.setStatus(`Preview only: not sent (previewing as ${persona.label}).`);
+        b.setStatus(msg('preview-not-sent', { name: persona.label }));
         return;
       }
-      if (!(sample ? sampleUser && sampleUser !== 'signed-out' : signedIn)) {
-        b.setStatus(inherited(top, 'Sign-in Message') || 'Sign in to send this.');
+      if (requiresSignIn && !(sample ? sampleUser && sampleUser !== 'signed-out' : signedIn)) {
+        b.setStatus(inherited(top, 'Sign-in Message') || msg('sign-in-send'));
         return;
       }
       let payload = {};
@@ -682,29 +852,27 @@ export default async function decorate(block) {
       const changed = callHook(brand, 'beforeSubmit', clone(payload), hookCtx);
       if (changed && typeof changed === 'object') payload = changed;
       delete payload.visitor; // never sent
+      if (captchaStops(b)) return;
+      withCaptcha(payload);
       b.button.disabled = true;
       try {
         const r = sample
-          ? sampleSave(base, target, sampleUser, payload)
-          : await request(`${base}${target}`, {
-            method,
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken(top)}` },
-            body: JSON.stringify(payload),
-          });
+          ? sampleSave(base, target, saveAs(), describeFiles(payload))
+          : await send(`${base}${target}`, method, payload);
         callHook(brand, 'afterSubmit', { ok: r.ok, status: r.status, json: r.json }, hookCtx);
-        if (r.status === 401) throw new Error(inherited(top, 'Sign-in Message') || 'Sign in to send this.');
+        if (r.status === 401) throw new Error(inherited(top, 'Sign-in Message') || msg('sign-in-send'));
         if (!r.ok) {
           const mapped = parseEqualsMap(row['Error Map']).find(({ key }) => key === String(r.json?.errorCode));
           throw new Error(mapped?.value || '');
         }
-        b.setStatus(`${b.successTitle || 'Sent'}${sample ? ' (sample API: kept in this browser)' : ''}`);
-        if (sample) b.showSent?.(payload); // what this button sent (never shown for a real API)
+        b.setStatus(`${b.successTitle || msg('sent')}${sample ? msg('sample-kept') : ''}`);
+        if (sample) b.showSent?.(describeFiles(payload)); // what it sent (never for a real API)
         // cleared fields start over: no messages until they are edited or sent again
         if (act.clear) {
           scope.forEach((c) => { c.setValue(null); edited.delete(c); c.el.classList.add('is-fresh'); });
         }
       } catch (err) {
-        b.setStatus(err.message || text(row['Default Error Message']) || 'Something went wrong. Please try again.', true);
+        b.setStatus(err.message || text(row['Default Error Message']) || msg('save-failed'), true);
       } finally {
         b.button.disabled = false;
       }
@@ -741,6 +909,7 @@ export default async function decorate(block) {
       const own = components.filter((c) => !claimed.has(c)); // the form's own fields
       if (claimed.size) quietOutside(own);
       own.forEach((c) => c.applyTransform?.());
+      await Promise.all(own.map((c) => c.validateAsync?.()));
       const invalid = own.filter((c) => !c.validate());
       // a button's own fields are checked by that button
       if (claimed.size) own.forEach((c) => c.controls.forEach(syncAria));
@@ -758,31 +927,34 @@ export default async function decorate(block) {
         if (carry) {
           const wanted = /^all$/i.test(carry) ? null : new Set(carry.split(/[\s,]+/).filter(Boolean));
           const values = {};
+          // files can't be carried to the next form (they stay on this page)
           components.filter((c) => c.name && !isVisitorName(c.name) && !c.el.hidden
-            && (!wanted || wanted.has(c.name))).forEach((c) => { values[c.name] = c.getValue(); });
+            && c.kind !== 'form-file' && (!wanted || wanted.has(c.name)))
+            .forEach((c) => { values[c.name] = c.getValue(); });
           writeCarry(top.id, values);
         }
         window.location.href = nextPage;
       };
-      if (nextPage && !submitEndpoint) { // a chain step without saving: just continue
+      if (nextPage && !submitEndpoint && !usesService) { // a chain step without saving
         continueToNext();
         return;
       }
-      if (!submitEndpoint && wizards.some((w) => w.info().hasResult)) {
+      if (!submitEndpoint && !usesService && wizards.some((w) => w.info().hasResult)) {
         // nothing is sent: a wizard still ends on its closing screen (quizzes, demos)
         wizards.forEach((w) => w.done());
         return;
       }
       const sample = isSampleApi(inherited(top, 'API Base'));
-      if (persona && !sample) { // never send anything while previewing as a test persona
-        button?.setStatus(`Preview only: not sent (previewing as ${persona.label}).`);
+      // never send anything while previewing as a test persona (the sample API keeps its save)
+      if (persona && (!sample || (!submitEndpoint && usesService))) {
+        button?.setStatus(msg('preview-not-sent', { name: persona.label }));
         return;
       }
-      if (!signedIn) {
-        button?.setStatus(inherited(top, 'Sign-in Message') || 'Sign in to save your changes.');
+      if (requiresSignIn && !signedIn) {
+        button?.setStatus(inherited(top, 'Sign-in Message') || msg('sign-in-save'));
         return;
       }
-      if (!submitEndpoint) return;
+      if (!submitEndpoint && !usesService) return;
 
       // visitor values are never sent, whatever the sheet says
       const sendable = own.filter((c) => c.name && !isVisitorName(c.name)
@@ -808,20 +980,60 @@ export default async function decorate(block) {
       const changed = callHook(brand, 'beforeSubmit', clone(payload), hookCtx);
       if (changed && typeof changed === 'object') payload = changed;
       if (payload && typeof payload === 'object') delete payload.visitor; // never sent
+      // the service gets the form's own answers (not loaded data or payload mapping)
+      const answersOnly = {};
+      if (usesService) sendable.forEach((c) => setPath(answersOnly, c.name, c.getValue()));
+      const toService = service.url && !inPreview;
+      if (usesService && !inPreview && !service.url) {
+        button?.setStatus(msg('service-missing'), true);
+        return;
+      }
+      if (toService && fileBytes(answersOnly) > SERVICE_MAX_BYTES) {
+        button?.setStatus(msg('service-too-large', { max: SERVICE_MAX_BYTES / 1048576 }), true);
+        return;
+      }
+      if (captchaStops(button)) return;
+      // a robot-check token is good once: with the service, the service checks it
+      const captchaToken = captcha?.required ? captcha.token() : '';
+      if (!usesService) withCaptcha(payload);
 
       buttons.forEach((b) => { b.button.disabled = true; });
       try {
         // the sample API keeps the save in this browser; the real API gets the request
-        const r = sample
-          ? sampleSave(inherited(top, 'API Base'), submitEndpoint, sampleUser, payload)
-          : await request(`${inherited(top, 'API Base')}${submitEndpoint}`, {
-            method: text(row['Submit HTTP method']).toUpperCase() || 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken(top)}` },
-            body: JSON.stringify(payload),
+        let r = { ok: true, status: 200, json: null };
+        if (submitEndpoint) {
+          r = sample
+            ? sampleSave(inherited(top, 'API Base'), submitEndpoint, saveAs(), describeFiles(payload))
+            : await send(
+              `${inherited(top, 'API Base')}${submitEndpoint}`,
+              text(row['Submit HTTP method']).toUpperCase() || 'POST',
+              payload,
+            );
+        }
+        // then Also send to (after the API saved: a failed save sends no email)
+        let note = usesService && inPreview ? msg('service-preview') : '';
+        if (r.ok && toService) {
+          const req = serviceRequest(service.url, {
+            form: formPathOf(source),
+            formId: top.id,
+            page: window.location.href.split('#')[0],
+            data: answersOnly,
+            captchaToken,
           });
+          const got = await request(req.url, req.init);
+          captcha?.reset();
+          const out = serviceOutcome(got);
+          if (!out.ok) {
+            if (out.captcha) captcha?.showProblem(msg('captcha-required'));
+            const bad = out.fields && components.find((c) => out.fields.includes(c.name));
+            bad?.controls[0]?.focus();
+            throw new Error(out.key === 'save-failed' ? '' : msg(out.key, out.vars));
+          }
+          if (out.key) note = ` ${msg(out.key, out.vars)}`;
+        }
         if (r.status === 401) {
           signedIn = false;
-          throw new Error(inherited(top, 'Sign-in Message') || 'Sign in to save your changes.');
+          throw new Error(inherited(top, 'Sign-in Message') || msg('sign-in-save'));
         }
         callHook(brand, 'afterSubmit', { ok: r.ok, status: r.status, json: r.json }, hookCtx);
         if (!r.ok) {
@@ -831,8 +1043,9 @@ export default async function decorate(block) {
         initial = new Map(components.map((c) => [c, snapshot(c)]));
         wizards.forEach((w) => w.done());
         dirty = false;
-        button?.setStatus(`${button.successTitle || 'Saved'}${sample ? ' (sample API: kept in this browser)' : ''}`);
-        if (sample) button?.showSent?.(payload); // what the form sent (never shown for a real API)
+        button?.setStatus(`${button.successTitle || msg('saved')}${sample ? msg('sample-kept') : ''}${note}`);
+        // what it sent (never shown for a real API)
+        if (sample) button?.showSent?.(describeFiles(payload));
         if (nextPage) continueToNext();
         else if (text(row['Redirect URL'])) window.location.href = text(row['Redirect URL']);
         else if (isTrue(row['Refresh Page After Submit'])) window.location.reload();
@@ -841,7 +1054,7 @@ export default async function decorate(block) {
           components.forEach((c) => c.setValue(null));
         }
       } catch (err) {
-        button?.setStatus(err.message || text(row['Default Error Message']) || 'Something went wrong. Please try again.', true);
+        button?.setStatus(err.message || text(row['Default Error Message']) || msg('save-failed'), true);
       } finally {
         setButtons();
       }
@@ -853,13 +1066,13 @@ export default async function decorate(block) {
     const badge = document.createElement('p');
     badge.className = 'fc-persona';
     badge.setAttribute('role', 'status');
-    badge.textContent = `Previewing as: ${persona.label}. Nothing is sent.`;
+    badge.textContent = msg('previewing-as', { name: persona.label });
     block.prepend(badge);
   } else if (visitor?.error && usesVisitor) {
     const p = document.createElement('p');
     p.className = 'fc-visitor-error';
     p.setAttribute('role', 'status');
-    p.textContent = 'We couldn\'t load your details just now, so some parts of this form may be missing. Please try again later.';
+    p.textContent = msg('load-failed');
     block.prepend(p);
   }
 
@@ -868,10 +1081,10 @@ export default async function decorate(block) {
     const top = tops[0];
     notice.hidden = false;
     const p = document.createElement('p');
-    p.textContent = inherited(top, 'Sign-in Message') || 'Sign in to view and update your details.';
+    p.textContent = inherited(top, 'Sign-in Message') || msg('sign-in-view');
     if (notice.dataset.mode === 'preview') {
       const strong = document.createElement('strong');
-      strong.textContent = 'Preview — sample data. ';
+      strong.textContent = msg('preview-sample');
       p.prepend(strong);
     }
     notice.append(p);
@@ -879,7 +1092,7 @@ export default async function decorate(block) {
       const a = document.createElement('a');
       a.href = url;
       a.className = 'fc-signin';
-      a.textContent = 'Sign in';
+      a.textContent = msg('sign-in');
       notice.append(a);
     });
   }

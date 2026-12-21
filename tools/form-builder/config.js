@@ -19,11 +19,26 @@
  *             default-brand, default-folder, presets-folder, allow-blank (true|false),
  *             profile-endpoint (visitor data, e.g. https://services.example.com/v1/profile/lightweight),
  *             personas-sheet (a sample users sheet: the "Preview as" list, e.g.
- *             /udit/drafts/udit/sample-api/users)
+ *             /udit/drafts/udit/sample-api/users),
+ *             default-country (phone checks: US, CA, GB, IN or INTL; blank = US),
+ *             dob-min-age (Min Age of a new "Date of birth" field; blank = 18),
+ *             turnstile-site-key, recaptcha-site-key (the PUBLIC site keys of the robot check;
+ *             the secret keys belong on the server that receives the forms),
+ *             submit-service (the address of the submit service a form's "Also send to"
+ *             uses: Email To, Sheet, Webhook; see services/submit-service)
+ *   lists     ID | Label | Source (sheet | api) | URL | Items Path | Label Path | Value Path |
+ *             Owner
+ *             registered option lists: a dropdown or choice group with Source = list picks one
+ *             (the block reads this tab itself; see blocks/form-container/options.js)
+ *   messages  key | value
+ *             rewording / translation of the form block's own texts; keys and defaults in
+ *             blocks/form-container/messages.js (the block reads this tab itself)
  *
  * Pure logic + one fetch; no DOM. See README.md in this folder for an example sheet.
  */
 import { rows, text } from './model.js';
+import { DEFAULT_MESSAGES } from '../../blocks/form-container/messages.js';
+import { PHONE_RULES } from '../../blocks/form-container/phone.js';
 
 export const CONFIG_PATH = '/configs/form-builder';
 export const DEFAULT_FOLDER = '/drafts/udit/form';
@@ -37,7 +52,8 @@ export const BUILT_IN_STARTERS = [
 ];
 
 export const BRAND_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-const SETTING_KEYS = ['default-brand', 'default-folder', 'presets-folder', 'allow-blank', 'profile-endpoint', 'personas-sheet'];
+const SETTING_KEYS = ['default-brand', 'default-folder', 'presets-folder', 'allow-blank', 'profile-endpoint', 'personas-sheet', 'default-country', 'dob-min-age', 'turnstile-site-key', 'recaptcha-site-key', 'submit-service'];
+export const DEFAULT_DOB_MIN_AGE = '18';
 
 const isFolder = (v) => /^\/[^?#\s]*$/.test(v);
 const asFolder = (v) => (text(v) ? `/${text(v).replace(/^\/+|\/+$/g, '')}`.replace(/\/{2,}/g, '/') : '');
@@ -55,9 +71,10 @@ export function defaultConfig() {
   return {
     brands: [],
     apis: [],
+    lists: [],
     presets: builtInPresets(),
     settings: {
-      defaultBrand: '', defaultFolder: DEFAULT_FOLDER, presetsFolder: '', allowBlank: true, profileEndpoint: '',
+      defaultBrand: '', defaultFolder: DEFAULT_FOLDER, presetsFolder: '', allowBlank: true, profileEndpoint: '', defaultCountry: '', dobMinAge: DEFAULT_DOB_MIN_AGE, captchaKeys: {}, submitService: '',
     },
     warnings: [],
     fromSheet: false,
@@ -135,6 +152,51 @@ export function parseConfig(json) {
       else warn('profile-endpoint must be an https:// address.');
     } catch { warn(`profile-endpoint "${raw['profile-endpoint']}" is not a web address.`); }
   }
+
+  if (raw['default-country']) {
+    const code = raw['default-country'].toUpperCase().replace(/^UK$/, 'GB');
+    if (PHONE_RULES[code]) settings.defaultCountry = code;
+    else warn(`default-country "${raw['default-country']}" has no phone rule: use US, CA, GB, IN or INTL. Phones are checked as US.`);
+  }
+  ['turnstile', 'recaptcha'].forEach((id) => {
+    if (raw[`${id}-site-key`]) settings.captchaKeys[id] = raw[`${id}-site-key`];
+  });
+  if (raw['submit-service']) {
+    try {
+      const url = new URL(raw['submit-service']);
+      if (url.protocol === 'https:') settings.submitService = url.href;
+      else warn('submit-service must be an https:// address.');
+    } catch { warn(`submit-service "${raw['submit-service']}" is not a web address.`); }
+  }
+  if (raw['dob-min-age']) {
+    if (/^\d{1,3}$/.test(raw['dob-min-age'])) settings.dobMinAge = raw['dob-min-age'];
+    else warn(`dob-min-age should be a whole number of years (got "${raw['dob-min-age']}").`);
+  }
+
+  /* lists: the block reads them itself; here they feed the List picker and checks */
+  const listIds = new Set();
+  rows(json, 'lists').forEach((r, i) => {
+    const id = text(r.ID);
+    if (!id && !text(r.URL)) return;
+    if (!id) { warn(`List row ${i + 1}: an ID is needed.`); return; }
+    if (listIds.has(id.toLowerCase())) { warn(`List "${id}" is listed twice: the first row is used.`); return; }
+    const source = text(r.Source).toLowerCase() || 'sheet';
+    if (!['sheet', 'api'].includes(source)) { warn(`List "${id}": Source should be sheet or api (got "${r.Source}").`); return; }
+    const url = text(r.URL);
+    if (!url.startsWith('/') && !/^https:\/\//i.test(url)) { warn(`List "${id}": URL must be a path (/…) or an https:// address.`); return; }
+    listIds.add(id.toLowerCase());
+    config.lists.push({
+      id, label: text(r.Label) || id, source, url, itemsPath: text(r['Items Path']), labelPath: text(r['Label Path']), valuePath: text(r['Value Path']), owner: text(r.Owner),
+    });
+  });
+
+  /* messages: the block reads them itself; here only check the keys */
+  rows(json, 'messages').forEach((r, i) => {
+    const key = text(r.key ?? r.Key);
+    if (!key) return;
+    if (!Object.hasOwn(DEFAULT_MESSAGES, key)) warn(`Message row ${i + 1}: "${key}" is not a message key, so it is ignored.`);
+    else if (!text(r.value ?? r.Value)) warn(`Message "${key}" has no text: the default is used.`);
+  });
 
   /* presets (only when the tab has rows: an absent tab keeps the built-ins) */
   const presetRows = rows(json, 'presets').filter((r) => text(r.ID));

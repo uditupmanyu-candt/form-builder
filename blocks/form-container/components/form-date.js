@@ -2,18 +2,29 @@
  * form date — one row of the `form-date` tab (the AEM "Form Date" component).
  * Renders Month / Day / Year dropdowns like the source; the value is an ISO date (YYYY-MM-DD).
  *
- * Settings     ID, Title, Name, Start Year, End Year, Month Label, Day Label, Year Label
+ * Settings     ID, Title, Name, Start Year, End Year, Month Label, Day Label, Year Label,
+ *              Autocomplete (`bday` = date of birth: the browser can fill all three parts)
  * Constraints  Readonly, Lock if API not empty, Required, Required Message,
  *              Age Verification, Min Age, Max Age, Age Verification Message
  * About        Help Message (info icon), Description
  * Display      Conditions, Logical Operator
+ *
+ * With Age Verification on, the date is a date of birth: a date in the future is refused
+ * (message `date-future`), then the age must be within Min / Max Age.
+ * Month names and the part labels come from the site's `messages` tab (messages.js).
  */
 import {
   fieldFrame, isTrue, loadComponentCSS, makeCondition, text, uniqueId,
 } from '../form-utils.js';
+import { msg } from '../messages.js';
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
-  'September', 'October', 'November', 'December'];
+/** The 12 month names: the `date-months` message (comma-separated), else English. */
+function monthNames() {
+  const names = msg('date-months').split(',').map((m) => m.trim());
+  return names.length === 12 && names.every(Boolean) ? names
+    : ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
+      'September', 'October', 'November', 'December'];
+}
 const pad = (n) => String(n).padStart(2, '0');
 const daysIn = (year, month) => new Date(Number(year) || 2000, Number(month) || 1, 0).getDate();
 
@@ -56,12 +67,18 @@ export default async function create(row) {
   if (frame.tip) fieldset.append(frame.tip);
   if (frame.desc) fieldset.append(frame.desc);
 
-  const month = selectOf(`${id}-month`, text(row['Month Label']) || 'Month', MONTHS.map((m, i) => [pad(i + 1), m]));
-  const day = selectOf(`${id}-day`, text(row['Day Label']) || 'Day', Array.from({ length: 31 }, (_, i) => [pad(i + 1), String(i + 1)]));
+  const month = selectOf(`${id}-month`, text(row['Month Label']) || msg('date-month'), monthNames().map((m, i) => [pad(i + 1), m]));
+  const day = selectOf(`${id}-day`, text(row['Day Label']) || msg('date-day'), Array.from({ length: 31 }, (_, i) => [pad(i + 1), String(i + 1)]));
   const years = [];
   for (let y = endYear; y >= startYear; y -= 1) years.push([String(y), String(y)]);
-  const year = selectOf(`${id}-year`, text(row['Year Label']) || 'Year', years);
+  const year = selectOf(`${id}-year`, text(row['Year Label']) || msg('date-year'), years);
   const selects = [month.select, day.select, year.select];
+  // a date of birth: let the browser fill it (bday-month / bday-day / bday-year)
+  if (/^bday$/i.test(text(row.Autocomplete))) {
+    month.select.autocomplete = 'bday-month';
+    day.select.autocomplete = 'bday-day';
+    year.select.autocomplete = 'bday-year';
+  }
   selects.forEach((s) => {
     frame.describe(s);
     if (required) s.required = true;
@@ -114,26 +131,28 @@ export default async function create(row) {
     message() {
       if (this.readonly || el.hidden) return '';
       const filled = selects.filter((s) => s.value).length;
-      if (!filled) return required ? (text(row['Required Message']) || 'Please enter a date') : '';
-      if (filled < 3) return text(row['Required Message']) || 'Please choose a month, day and year';
+      if (!filled) return required ? (text(row['Required Message']) || msg('date-required')) : '';
+      if (filled < 3) return text(row['Required Message']) || msg('date-incomplete');
       if (isTrue(row['Age Verification'])) {
         const born = new Date(`${this.getValue()}T00:00:00`);
         const now = new Date();
+        if (born > now) return msg('date-future');
         let age = now.getFullYear() - born.getFullYear();
         if (now < new Date(now.getFullYear(), born.getMonth(), born.getDate())) age -= 1;
         const min = Number(text(row['Min Age']) || 0);
         const max = Number(text(row['Max Age']) || 0);
         if ((min && age < min) || (max && age > max)) {
-          return text(row['Age Verification Message']) || `Age must be between ${min || 0} and ${max || 'any'}`;
+          return text(row['Age Verification Message'])
+            || msg('age-range', { min: min || 0, max: max || msg('age-any') });
         }
       }
       return '';
     },
     validate() {
-      const msg = this.message();
-      selects.forEach((s, i) => s.setCustomValidity(i === 0 ? msg : ''));
-      frame.error.textContent = msg;
-      return !msg;
+      const problem = this.message();
+      selects.forEach((s, i) => s.setCustomValidity(i === 0 ? problem : ''));
+      frame.error.textContent = problem;
+      return !problem;
     },
   };
   if (isTrue(row.Readonly)) component.setReadonly(true);

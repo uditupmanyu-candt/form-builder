@@ -13,6 +13,7 @@
 import {
   isTrue, loadComponentCSS, makeCondition, text,
 } from '../form-utils.js';
+import { msg } from '../messages.js';
 
 export default async function create(row) {
   loadComponentCSS('form-button');
@@ -23,7 +24,7 @@ export default async function create(row) {
   const button = document.createElement('button');
   button.type = text(row.Type).toLowerCase() === 'reset' ? 'reset' : 'submit';
   button.className = 'fc-button-control';
-  button.textContent = text(row.Title) || 'Submit';
+  button.textContent = text(row.Title) || msg('button-submit');
   if (text(row.Name)) button.name = text(row.Name);
   if (text(row['Analytics Link'])) button.dataset.analyticsLink = text(row['Analytics Link']);
 
@@ -69,7 +70,7 @@ export default async function create(row) {
       box.className = 'fc-sent';
       box.open = true;
       const summary = document.createElement('summary');
-      summary.textContent = 'What was sent (sample API)';
+      summary.textContent = msg('what-was-sent');
       const pre = document.createElement('pre');
       pre.textContent = JSON.stringify(sent, null, 2);
       box.append(summary, pre);

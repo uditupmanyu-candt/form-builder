@@ -11,6 +11,7 @@
  * (it never takes focus from the author).
  */
 import { isTrue, text } from './form-utils.js';
+import { msg } from './messages.js';
 
 export const isPopup = (row) => /^pop-?up$/i.test(text(row?.['Open As']));
 
@@ -24,7 +25,7 @@ const linkName = (row) => text(row?.['Popup Link']).replace(/^#/, '').trim();
  */
 export default function setupPopup(block, row, { inline = false } = {}) {
   const content = [...block.children];
-  const title = text(row.Title) || text(row['Aria Label']) || 'Form';
+  const title = text(row.Title) || text(row['Aria Label']) || msg('popup-title');
   const label = text(row['Popup Button Label']);
   const link = linkName(row);
   block.classList.add('fc-has-popup');
@@ -32,9 +33,9 @@ export default function setupPopup(block, row, { inline = false } = {}) {
   if (inline) {
     const note = document.createElement('p');
     note.className = 'fc-popup-note';
-    const how = [label !== '-' ? `the "${label || title}" button` : '', link ? `links to #${link}` : '',
-      isTrue(row['Open Automatically']) ? 'opening the page' : ''].filter(Boolean).join(', ');
-    note.textContent = `Opens as a pop-up${how ? ` (from ${how})` : ''}. Shown here in place.`;
+    const how = [label !== '-' ? msg('popup-from-button', { label: label || title }) : '', link ? msg('popup-from-link', { link }) : '',
+      isTrue(row['Open Automatically']) ? msg('popup-from-load') : ''].filter(Boolean).join(', ');
+    note.textContent = msg('popup-preview', { from: how ? msg('popup-from', { how }) : '' });
     const card = document.createElement('div');
     card.className = 'fc-popup fc-popup-inline';
     card.append(...content);
@@ -50,7 +51,7 @@ export default function setupPopup(block, row, { inline = false } = {}) {
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'fc-popup-close';
-  close.setAttribute('aria-label', `Close ${title}`);
+  close.setAttribute('aria-label', msg('popup-close', { title }));
   close.textContent = '×';
   close.addEventListener('click', () => dialog.close());
   dialog.append(close, ...content);

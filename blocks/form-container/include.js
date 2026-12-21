@@ -20,7 +20,8 @@
  * uses the same code to turn an include into an editable copy.
  */
 
-const COMPONENT_TABS = ['form-text', 'form-dropdown', 'form-options', 'form-date', 'form-button'];
+const COMPONENT_TABS = ['form-text', 'form-dropdown', 'form-options', 'form-date', 'form-lookup',
+  'form-consent', 'form-file', 'form-hidden', 'form-button'];
 export const INCLUDE_TAB = 'form-include';
 export const MAX_DEPTH = 3;
 const text = (v) => String(v ?? '').trim();

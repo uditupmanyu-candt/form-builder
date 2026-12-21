@@ -1,0 +1,38 @@
+/* form consent — one checkbox with its sentence (and the terms above it) */
+.form-container .fc-consent-terms {
+  margin: 0 0 var(--gap-sm);
+  padding: var(--gap-md);
+  max-height: 14rem;
+  overflow-y: auto;
+  color: var(--fc-fg);
+  background: var(--fc-option-bg);
+  border-radius: var(--fc-radius);
+}
+
+.form-container .fc-consent-terms p {
+  margin: 0 0 var(--gap-sm);
+}
+
+.form-container .fc-consent-box {
+  display: flex;
+  gap: var(--gap-sm);
+  align-items: flex-start;
+}
+
+.form-container .fc-consent-box input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0.15rem 0 0;
+  accent-color: var(--fc-accent);
+}
+
+.form-container .fc-consent-box input:focus-visible {
+  outline: 2px solid var(--fc-focus, var(--fc-accent));
+  outline-offset: 2px;
+}
+
+.form-container .fc-consent-label a {
+  color: inherit;
+  text-decoration: underline;
+}

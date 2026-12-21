@@ -1,0 +1,80 @@
+{
+  ":names": [
+    "settings",
+    "messages",
+    "lists"
+  ],
+  ":version": 3,
+  ":type": "multi-sheet",
+  "settings": {
+    "total": 5,
+    "offset": 0,
+    "limit": 5,
+    "data": [
+      {
+        "key": "personas-sheet",
+        "value": "/forms/sample-api/v1/profile/lightweight"
+      },
+      {
+        "key": "default-country",
+        "value": ""
+      },
+      {
+        "key": "turnstile-site-key",
+        "value": "1x00000000000000000000AA"
+      },
+      {
+        "key": "recaptcha-site-key",
+        "value": "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI"
+      },
+      {
+        "key": "submit-service",
+        "value": "{{origin}}/svc/submit"
+      }
+    ]
+  },
+  "messages": {
+    "total": 0,
+    "offset": 0,
+    "limit": 0,
+    "data": []
+  },
+  "lists": {
+    "total": 3,
+    "offset": 0,
+    "limit": 3,
+    "data": [
+      {
+        "ID": "us-states",
+        "Label": "US states",
+        "Source": "sheet",
+        "URL": "/forms/sample-api/us-states.json",
+        "Items Path": "",
+        "Label Path": "",
+        "Value Path": "",
+        "Owner": "Forms team"
+      },
+      {
+        "ID": "coach-types",
+        "Label": "Coach types",
+        "Source": "api",
+        "URL": "/v1/profile/coach-types",
+        "Items Path": "",
+        "Label Path": "",
+        "Value Path": "",
+        "Owner": "Forms team"
+      },
+      {
+        "ID": "broken",
+        "Label": "A list that is missing (test)",
+        "Source": "sheet",
+        "URL": "/forms/lists/missing.json",
+        "Items Path": "",
+        "Label Path": "",
+        "Value Path": "",
+        "Owner": "Tests"
+      }
+    ],
+    ":type": "sheet"
+  }
+}

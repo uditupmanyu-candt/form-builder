@@ -13,6 +13,7 @@
  * Booleans: true / yes / x (anything else is false).
  */
 import { loadCSS } from '../../scripts/aem.js';
+import { msg } from './messages.js';
 
 export const isTrue = (v) => ['true', 'yes', 'x', '1'].includes(String(v ?? '').trim().toLowerCase());
 export const text = (v) => String(v ?? '').trim();
@@ -130,6 +131,9 @@ export async function fetchJson(url, options) {
   }
 }
 
+/** An author's Pattern cell → a whole-value RegExp, or null (see checks.js). */
+export { compilePattern } from './checks.js';
+
 /** Rows of one tab of a multi-sheet workbook (accepts `form-text` or `form text`). */
 export function sheetRows(json, name) {
   const key = Object.keys(json || {}).find((k) => k.replace(/[\s_]+/g, '-').toLowerCase() === name);
@@ -188,7 +192,7 @@ export function fieldFrame({
     tipButton = document.createElement('button');
     tipButton.type = 'button';
     tipButton.className = 'fc-info';
-    tipButton.setAttribute('aria-label', `More information about ${label}`);
+    tipButton.setAttribute('aria-label', msg('more-info', { label }));
     tipButton.setAttribute('aria-expanded', 'false');
     tipButton.setAttribute('aria-controls', tip.id);
     tipButton.addEventListener('click', () => {
@@ -208,6 +212,9 @@ export function fieldFrame({
   const error = document.createElement('p');
   error.className = 'fc-error';
   error.id = `${id}-error`;
+  // read with the field (aria-describedby) and announced when it appears (WCAG 3.3.1, 4.1.3)
+  error.setAttribute('aria-live', 'polite');
+  describedBy.push(error.id);
   const labelRow = document.createElement('div');
   labelRow.className = 'fc-label-row';
   if (asGroup) {

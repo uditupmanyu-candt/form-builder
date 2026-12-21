@@ -1,29 +1,31 @@
 /*
  * form text — one row of the `form-text` tab (the AEM "Form Text Field" dialog).
  *
- * Properties   ID, Constraint (text | email | tel | phone | number | zipCodeUS | url | password),
- *              Label, Name, Hide Label, Transform Input (uppercase | lowercase | capitalize),
- *              Trim input
+ * Properties   ID, Constraint (text | textarea | name | email | tel | phone | number | zipCodeUS |
+ *              url | password), Rows (textarea: visible lines, default 4), Label, Name,
+ *              Hide Label, Transform Input (uppercase | lowercase | capitalize), Trim input,
+ *              Country (phone: US | CA | GB | IN | INTL; blank = the
+ *              site's default-country, blank = US)
  * About        Help Message (info icon), Input Placeholder, Description, Autocomplete
  * Constraints  Constraint Message, Make read only, Lock if API not empty, Required,
- *              Required Message, Min chars, Max chars, Min chars message, Max chars message,
- *              Min Value, Max Value (number constraint)
+ *              Required Message, Pattern (a regular expression the whole value must match),
+ *              Pattern Message, Min chars, Max chars, Min chars message, Max chars message,
+ *              Min Value, Max Value, Min Value Message, Max Value Message (number constraint)
  * Display      Conditions, Logical Operator (show the field only when they match)
+ *
+ * Checks, in order (the first that fails is shown): Required → the Constraint's format → Pattern
+ * → Min / Max chars → Min / Max Value. A message authored on the field wins; else the site's
+ * `messages` tab; else the default (messages.js).
+ *   name   letters (any language), spaces, hyphens and apostrophes, with at least one letter
+ *   phone  per country (phone.js): e.g. US 10 digits, optional +1. Before 2026-12 `phone` was the
+ *          same loose check as `tel`; existing `phone` fields now use their country's rule
+ *   tel    any format: + and 10 or more digits, spaces, ( ) . - (unchanged)
  */
 import {
   fieldFrame, isTrue, loadComponentCSS, makeCondition, text, uniqueId,
 } from '../form-utils.js';
-
-const CONSTRAINTS = {
-  email: { type: 'email', re: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, message: 'Please enter a valid email address' },
-  tel: { type: 'tel', re: /^\+?[\d\s().-]{10,}$/, message: 'Please enter a valid phone number' },
-  phone: { type: 'tel', re: /^\+?[\d\s().-]{10,}$/, message: 'Please enter a valid phone number' },
-  zipcodeus: { type: 'text', re: /^\d{5}(-\d{4})?$/, message: 'Please enter a valid ZIP code' },
-  number: { type: 'number', re: /^-?\d+(\.\d+)?$/, message: 'Please enter a number' },
-  url: { type: 'url', re: /^https?:\/\/\S+$/i, message: 'Please enter a valid URL (https://…)' },
-  password: { type: 'password' },
-  text: { type: 'text' },
-};
+import { compilePattern, constraintOf, textProblem } from '../checks.js';
+import { siteSettings } from '../site-config.js';
 
 function transform(value, row) {
   let v = value;
@@ -39,10 +41,14 @@ function transform(value, row) {
 export default async function create(row) {
   loadComponentCSS('form-text');
   const name = text(row.Name);
-  const key = text(row.Constraint).replace(/[\s_-]+/g, '').toLowerCase() || 'text';
-  const constraint = CONSTRAINTS[key] || CONSTRAINTS.text;
+  const constraint = constraintOf(row);
   const id = text(row.ID) ? `fc-${text(row.ID)}` : uniqueId(name);
   const required = isTrue(row.Required) && !isTrue(row['Make read only']);
+  // an expression that can't be read is ignored (Form Builder flags it), never a crash
+  const pattern = compilePattern(row.Pattern, (problem) => {
+    // eslint-disable-next-line no-console
+    console.warn(`form-container: field "${text(row.ID) || name}": Pattern ignored (${problem})`);
+  });
 
   const el = document.createElement('div');
   el.className = 'fc-item fc-text';
@@ -55,8 +61,10 @@ export default async function create(row) {
     hideLabel: isTrue(row['Hide Label']),
   });
 
-  const input = document.createElement('input');
-  input.type = constraint.type;
+  const multiline = constraint.type === 'textarea';
+  const input = document.createElement(multiline ? 'textarea' : 'input');
+  if (multiline) input.rows = Math.min(Math.max(Number.parseInt(text(row.Rows), 10) || 4, 2), 20);
+  else input.type = constraint.type;
   input.id = id;
   input.name = name;
   if (constraint.type === 'tel') input.inputMode = 'tel';
@@ -101,27 +109,16 @@ export default async function create(row) {
     },
     message() {
       if (this.readonly || el.hidden) return '';
-      const v = input.value;
-      if (!v.trim()) return required ? (text(row['Required Message']) || 'This field is required') : '';
-      if (constraint.re && !constraint.re.test(v.trim())) {
-        return text(row['Constraint Message']) || constraint.message;
-      }
-      const min = Number(text(row['Min chars']) || 0);
-      const max = Number(text(row['Max chars']) || 0);
-      if (min && v.length < min) return text(row['Min chars message']) || `Please enter at least ${min} characters`;
-      if (max && v.length > max) return text(row['Max chars message']) || `Please enter no more than ${max} characters`;
-      if (constraint.type === 'number') {
-        const n = Number(v);
-        if (text(row['Min Value']) && n < Number(row['Min Value'])) return text(row['Constraint Message']) || `Please enter ${row['Min Value']} or more`;
-        if (text(row['Max Value']) && n > Number(row['Max Value'])) return text(row['Constraint Message']) || `Please enter ${row['Max Value']} or less`;
-      }
-      return '';
+      // the shared checks (checks.js): the submit service applies the same ones
+      return textProblem(input.value, row, {
+        required, pattern, defaultCountry: siteSettings()['default-country'],
+      });
     },
     validate() {
-      const msg = this.message();
-      input.setCustomValidity(msg);
-      frame.error.textContent = msg;
-      return !msg;
+      const problem = this.message();
+      input.setCustomValidity(problem);
+      frame.error.textContent = problem;
+      return !problem;
     },
   };
   input.addEventListener('blur', () => component.applyTransform());

@@ -1,8 +1,10 @@
 /*
  * form dropdown — one row of the `form-dropdown` tab (the AEM "Form Dropdown" dialog).
  *
- * Properties  ID, Title, Name, Source (static | datasource | endpoint), Datasource (URL of a
- *             sheet / JSON list), Reference Endpoint (API path, called with the sign-in),
+ * Properties  ID, Title, Name, Source (static | datasource | endpoint | list), Datasource (URL
+ *             of a sheet / JSON list), Reference Endpoint (API path, called with the sign-in),
+ *             List (a registered list), Request Method, Request Params, Items Path,
+ *             Label Path, Value Path, Cache Minutes (see options.js),
  *             Options (`Label | Value` per line, for static), Add empty option,
  *             Automatically set the first option if the response is null, Readonly,
  *             Required, Required Message
@@ -10,20 +12,10 @@
  * Display     Conditions, Logical Operator
  */
 import {
-  fieldFrame, isTrue, loadComponentCSS, makeCondition, normaliseOptions, parseOptions, text,
-  uniqueId,
+  fieldFrame, isTrue, loadComponentCSS, makeCondition, text, uniqueId,
 } from '../form-utils.js';
-
-async function loadOptions(row, ctx) {
-  const source = text(row.Source).toLowerCase() || 'static';
-  if (source === 'datasource' && text(row.Datasource)) {
-    return normaliseOptions(await ctx.fetchSheet(text(row.Datasource)));
-  }
-  if (source === 'endpoint' && text(row['Reference Endpoint'])) {
-    return normaliseOptions(await ctx.fetchApi(text(row['Reference Endpoint'])));
-  }
-  return parseOptions(row.Options);
-}
+import { msg } from '../messages.js';
+import { loadOptions, optionSpec, optionsNote } from '../options.js';
 
 export default async function create(row, ctx) {
   loadComponentCSS('form-dropdown');
@@ -46,11 +38,22 @@ export default async function create(row, ctx) {
   select.id = id;
   select.name = name;
   if (required) select.required = true;
-  if (isTrue(row['Add empty option'])) select.append(new Option('', ''));
-  (await loadOptions(row, ctx)).forEach((o) => select.append(new Option(o.label, o.value)));
-  // nothing chosen until the API (or the author's empty option) says otherwise
-  select.selectedIndex = select.options[0]?.value === '' ? 0 : -1;
   frame.describe(select);
+  const spec = optionSpec(row, ctx.lists || {});
+  const note = optionsNote(id);
+  /** Put a list of options in the select, keeping the choice when it is still offered. */
+  const fill = (result) => {
+    const keep = select.value;
+    select.textContent = '';
+    if (isTrue(row['Add empty option'])) select.append(new Option('', ''));
+    result.options.forEach((o) => select.append(new Option(o.label, o.value)));
+    // nothing chosen until the API (or the author's empty option) says otherwise
+    if (keep && result.options.some((o) => o.value === keep)) select.value = keep;
+    else select.selectedIndex = select.options[0]?.value === '' ? 0 : -1;
+    select.removeAttribute('aria-busy');
+    note.show(result, spec, [select]);
+  };
+  fill(await loadOptions(spec, ctx, ctx.values?.() || {}));
 
   el.append(frame.labelRow);
   if (frame.tip) el.append(frame.tip);
@@ -58,7 +61,7 @@ export default async function create(row, ctx) {
   const wrap = document.createElement('div');
   wrap.className = 'fc-select-wrap';
   wrap.append(select);
-  el.append(wrap, frame.error);
+  el.append(wrap, note.el, frame.error);
 
   const component = {
     kind: 'form-dropdown',
@@ -69,6 +72,12 @@ export default async function create(row, ctx) {
     controls: [select],
     readonly: false,
     lockIfFilled: false,
+    // the fields whose answers this list's request reads (it reloads when they change)
+    dependsOn: spec.depends,
+    async reloadOptions(values) {
+      select.setAttribute('aria-busy', 'true');
+      fill(await loadOptions(spec, ctx, values));
+    },
     visibleWhen: makeCondition(row.Conditions, row['Logical Operator']),
     getValue() {
       return select.value === '' ? null : select.value;
@@ -92,14 +101,14 @@ export default async function create(row, ctx) {
     },
     message() {
       if (this.readonly || el.hidden) return '';
-      if (required && !select.value) return text(row['Required Message']) || 'Please select an option';
+      if (required && !select.value) return text(row['Required Message']) || msg('select-required');
       return '';
     },
     validate() {
-      const msg = this.message();
-      select.setCustomValidity(msg);
-      frame.error.textContent = msg;
-      return !msg;
+      const problem = this.message();
+      select.setCustomValidity(problem);
+      frame.error.textContent = problem;
+      return !problem;
     },
   };
   if (isTrue(row.Readonly)) component.setReadonly(true);

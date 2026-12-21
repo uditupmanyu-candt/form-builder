@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Form test page</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/blocks/form-container/form-container.css">
+    <script type="module">
+      // one form-container block, as a site page has it: the sheet comes from ?form=
+      import decorate from '/blocks/form-container/form-container.js';
+
+      const sheet = new URLSearchParams(window.location.search).get('form') || '/samples/default-fields.json';
+      const block = document.querySelector('.form-container');
+      const link = block.querySelector('a');
+      link.href = sheet;
+      link.textContent = sheet;
+      try {
+        await decorate(block);
+      } finally {
+        block.dataset.blockStatus = 'loaded';
+        document.body.dataset.ready = 'true';
+      }
+    </script>
+  </head>
+  <body>
+    <main>
+      <div class="section">
+        <h1>Form test page</h1>
+        <div class="form-container block">
+          <div><div><a href="/samples/default-fields.json">form</a></div></div>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

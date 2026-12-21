@@ -1,0 +1,44 @@
+{
+  "total": 6,
+  "offset": 0,
+  "limit": 6,
+  "data": [
+    {
+      "Label": "Lincoln High School — Austin, TX",
+      "Value": "1001",
+      "City": "Austin",
+      "State": "TX"
+    },
+    {
+      "Label": "Lincoln Elementary — Denver, CO",
+      "Value": "1002",
+      "City": "Denver",
+      "State": "CO"
+    },
+    {
+      "Label": "Roosevelt Middle School — Austin, TX",
+      "Value": "1003",
+      "City": "Austin",
+      "State": "TX"
+    },
+    {
+      "Label": "Washington High School — Seattle, WA",
+      "Value": "1004",
+      "City": "Seattle",
+      "State": "WA"
+    },
+    {
+      "Label": "Jefferson Academy — Denver, CO",
+      "Value": "1005",
+      "City": "Denver",
+      "State": "CO"
+    },
+    {
+      "Label": "Madison Prep — Madison, WI",
+      "Value": "1006",
+      "City": "Madison",
+      "State": "WI"
+    }
+  ],
+  ":type": "sheet"
+}

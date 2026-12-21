@@ -22,6 +22,7 @@
  * - Focus moves to the step heading on Back / Next, and the change is announced.
  */
 import { isTrue, text } from './form-utils.js';
+import { msg } from './messages.js';
 
 const visible = (el) => !el.hidden;
 
@@ -44,9 +45,9 @@ export default function createWizard({
   const steps = all.filter((s) => !isResult(s));
   const results = all.filter(isResult);
   const labels = {
-    step: text(row['Step Label']) || 'Step',
-    back: text(row['Back Label']) || 'Back',
-    next: text(row['Next Label']) || 'Next',
+    step: text(row['Step Label']) || msg('wizard-step'),
+    back: text(row['Back Label']) || msg('wizard-back'),
+    next: text(row['Next Label']) || msg('wizard-next'),
   };
   const progressMode = (text(row.Progress) || 'counter').toLowerCase();
   const hideNext = isTrue(row['Hide Next Until Answered']);
@@ -130,10 +131,10 @@ export default function createWizard({
     if (progressMode === 'none' || finished) return;
     const counter = document.createElement('p');
     counter.className = 'fc-wizard-counter';
-    counter.textContent = `${labels.step} ${index + 1} of ${list.length}`;
+    counter.textContent = msg('wizard-counter', { step: labels.step, n: index + 1, total: list.length });
     if (progressMode === 'counter-dots') {
-      counter.textContent = `${labels.step} ${index + 1} / ${list.length}`;
-      counter.setAttribute('aria-label', `${labels.step} ${index + 1} of ${list.length}`);
+      counter.textContent = msg('wizard-counter-short', { step: labels.step, n: index + 1, total: list.length });
+      counter.setAttribute('aria-label', msg('wizard-counter', { step: labels.step, n: index + 1, total: list.length }));
       progress.append(counter);
       dotsFor(navDots, list, index);
     } else if (progressMode === 'dots') {
@@ -180,17 +181,22 @@ export default function createWizard({
     if (focus) {
       (current.querySelector(':scope > .fc-title') || current).focus();
       const title = text(current.querySelector(':scope > .fc-title')?.textContent);
-      live.textContent = `${labels.step} ${index + 1} of ${list.length}${title ? `: ${title}` : ''}`;
+      live.textContent = `${msg('wizard-counter', { step: labels.step, n: index + 1, total: list.length })}${title ? `: ${title}` : ''}`;
     }
     save();
     onStep({ index, count: list.length, el: current });
   }
 
-  function go(delta) {
+  async function go(delta) {
     const list = available();
     const index = list.indexOf(current);
     if (delta > 0) {
-      const invalid = componentsIn(current).filter((c) => !c.validate());
+      const fields = componentsIn(current);
+      // asynchronous brand checks of this step finish first (validators.js)
+      if (fields.some((c) => c.validateAsync)) {
+        await Promise.all(fields.map((c) => c.validateAsync?.()));
+      }
+      const invalid = fields.filter((c) => !c.validate());
       current.querySelectorAll('input, select, textarea').forEach(syncAria);
       if (invalid.length) {
         stepError.textContent = text(row['Step Error Message']);

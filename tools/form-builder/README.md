@@ -69,6 +69,73 @@ Document Authoring.
 | `presets-folder` | `/forms/presets` | Where "Save as preset" saves copies |
 | `allow-blank` | `true` / `false` | `false` hides the Blank starter |
 | `profile-endpoint` | `https://…/v1/profile/lightweight` | Visitor profile API (https only) |
+| `personas-sheet` | `/forms/sample-api/v1/profile/lightweight` | The sample users sheet behind **Preview as** (see personas) |
+| `default-country` | `US` / `CA` / `GB` / `IN` / `INTL` | How `phone` fields are checked when their **Country** is blank (blank = `US`). Read by the form block on the site too |
+| `dob-min-age` | `18` | **Min Age** of a new **Date of birth** field (+ Add → Default fields). Blank = 18 |
+| `turnstile-site-key`, `recaptcha-site-key` | `0x4AAAA…` | The **public** site key of the robot check (Cloudflare Turnstile / Google reCAPTCHA v2). The secret key never goes here: it belongs on the server that receives the forms |
+| `submit-service` | `https://….adobeioruntime.net/api/v1/web/form-builder/submit` | The submit service a form's **Also send to** uses (email, sheet row, webhook): https only. A form's own `Submit Service` wins. See `services/submit-service/README.md` |
+
+### `lists` tab (optional: registered option lists)
+
+Lists many forms share, kept in one place (like ACS Commons generic lists). A dropdown or a
+radio / checkbox group with **Options come from: A registered list** picks one by ID.
+
+| ID | Label | Source | URL | Items Path | Label Path | Value Path | Owner |
+|---|---|---|---|---|---|---|---|
+| `us-states` | US states | `sheet` | `/forms/lists/us-states.json` | | | | Forms team |
+| `coach-types` | Coach types | `api` | `/v1/profile/coach-types` | | `label` | `code` | Membership |
+
+- **Source**: `sheet` (a sheet on the site, or an https:// address) or `api` (a path after the
+  form's **API base URL**, called with the visitor's sign-in; an https:// address is called
+  without it). **Owner** is for people (who to ask); the form doesn't use it.
+- The paths say where the items, labels and values are (blank = guessed, see "Option lists").
+  A field's own paths win over the list's.
+- The builder lists them in a **List** picker and warns about a list that isn't here, rows
+  without an ID, and URLs that aren't a path or https://. Preview / publish the sheet after a change.
+
+### `messages` tab (optional: rewording or translating the form's own texts)
+
+Everything the form block shows by itself (not authored on a field): default error messages,
+"Month / Day / Year", "Back / Next", "Saved", "Sign in"… One row per text to change, columns
+`key` | `value`; leave out what you keep. A message authored on the field (**Required Message**,
+**Constraint Message**, **Pattern Message** …) still wins. The block reads this tab itself, so
+**preview / publish** the sheet after a change. Placeholders in braces are filled in.
+
+| key | Default |
+|---|---|
+| `required` | This field is required |
+| `select-required` | Please select an option (dropdown, radio, checkbox group) |
+| `date-required` / `date-incomplete` | Please enter a date / Please choose a month, day and year |
+| `date-future` | The date can't be in the future (date of birth) |
+| `age-range` / `age-any` | Age must be between {min} and {max} / any |
+| `name` | Please use letters, spaces, hyphens and apostrophes only |
+| `email` / `phone` / `tel` | Please enter a valid email address / … phone number |
+| `number` / `zip` / `url` | Please enter a number / a valid ZIP code / a valid URL (https://…) |
+| `pattern` | Please match the requested format |
+| `min-chars` / `max-chars` | Please enter at least {min} / no more than {max} characters |
+| `min-value` / `max-value` | Please enter {min} or more / {max} or less |
+| `date-months` | January, February, … December (12 names, comma-separated) |
+| `date-month` / `date-day` / `date-year` | Month / Day / Year |
+| `wizard-step` / `wizard-back` / `wizard-next` | Step / Back / Next |
+| `wizard-counter` / `wizard-counter-short` | {step} {n} of {total} / {step} {n} / {total} |
+| `button-submit` | Submit (a button with no title) |
+| `saved` / `sent` / `save-failed` | Saved / Sent / Something went wrong. Please try again. |
+| `sign-in-save` / `sign-in-send` / `sign-in-view` / `sign-in` | Sign in to save your changes. / … to send this. / … to view and update your details. / Sign in |
+| `load-failed` | We couldn't load your details just now, … |
+| `more-info` / `show-options` | More information about {label} / Show options for {label} |
+| `popup-title` / `popup-close` | Form / Close {title} |
+| `options-failed` / `options-failed-fallback` | We couldn't load the choices. Please try again later. / We couldn't load the latest choices, so a standard list is shown. |
+| `checking` | Checking… (an asynchronous brand check is running) |
+| `lookup-min` / `lookup-searching` / `lookup-results` / `lookup-result` / `lookup-none` / `lookup-failed` / `lookup-must-pick` | Type at least {min} characters to search / Searching… / {n} results. Use the up and down arrows to choose one. / 1 result. … / No results / We couldn't search just now. Please try again. / Please choose one of the results |
+| `button-no-api` | This button has no API to send to yet. |
+| `captcha-label` / `captcha-required` / `captcha-failed` / `captcha-preview` | Robot check / Please complete the check that you're not a robot. / The robot check couldn't load. … / A robot check ({provider}) appears here on the site. |
+| `consent-required` | Please tick the box to continue |
+| `file-required` / `file-too-big` / `file-type` / `file-too-many` | Please choose a file / {name} is larger than {max} MB / {name} isn't an accepted file type ({accept}) / Please choose no more than {max} files |
+| `locked` | (locked) (after the label of a field locked once pre-filled) |
+| `preview-sample` / `previewing-as` / `preview-not-sent` / `sample-kept` / `what-was-sent` / `popup-preview` … | Preview hosts, the sample API and the builder preview only |
+
+The full list, with every default, is `DEFAULT_MESSAGES` in `blocks/form-container/messages.js`.
+The builder warns about unknown keys and empty values.
 
 ### `personas` tab (optional: the "Preview as" list)
 
@@ -96,7 +163,9 @@ The APIs a form button can call on its own (builder: select the button → **Act
 | `feedback` | Send feedback | POST | `/v1/feedback` | `/udit/drafts/udit/sample-api` | |
 | `account` | Save account settings | PUT | `/v1/profile/me/account` | | |
 
-`Method` is GET, POST, PUT, PATCH or DELETE (blank = POST); `Endpoint` starts with `/`. A blank
+`Method` is GET, POST, PUT, PATCH or DELETE (blank = POST); `Endpoint` starts with `/`. **GET**
+sends the answers as query parameters with no body (since December 2026: before, a GET was
+sent with a body, which browsers refuse, so it never worked). DELETE is sent with a body. A blank
 `API Base` uses the form's. Picking an API copies its method, endpoint and base into the button,
 so the form keeps working if the tab changes later.
 
@@ -196,6 +265,201 @@ Additional Payload Mapping, Redirect, Next Form Page, Refresh or Clear Form sett
 to the form's own save. The builder flags a missing endpoint, an
 API ID that isn't in the apis tab, and picked fields the form doesn't have. Demo:
 `/udit/drafts/udit/presets/usta-feedback-and-submit` (page `form-demos/usta-feedback-and-submit`).
+
+## Fields and their checks
+
+**+ Add** lists fields in three groups:
+- **Default fields:** common fields with their checks and browser autofill already set.
+- **Fields:** the other field types.
+- **Layout:** section, wizard, step, sub-form.
+
+| Default field | What it adds |
+|---|---|
+| **Name (first + last)** | Two text fields side by side: **First name** (`firstName`, autofill `given-name`) and **Last name** (`lastName`, `family-name`), Format **Name**, spaces trimmed |
+| **Email** | Text field, Format **Email**, autofill `email` |
+| **Phone** | Text field, Format **Phone (checked for its country)**, autofill `tel` |
+| **Date of birth** | Date field (`dateOfBirth`), autofill `bday`, the last 100 years up to this year, **Age check** on with **Youngest age** = the `dob-min-age` setting (18) |
+
+A text field's **Format** (`Constraint` column) and its built-in check:
+
+| Format | Check |
+|---|---|
+| Text, Password | none |
+| **Name** (`name`) | Letters (any language), spaces, hyphens and apostrophes, with at least one letter: *Mary-Jane*, *O'Brien*, *José Luis* pass; *R2D2*, *---* don't |
+| Email | something@something.xx, no spaces |
+| **Phone** (`phone`) | Checked for its **Country** (`Country` column; blank = the site's `default-country`; blank = US), ignoring spaces, dashes, dots and brackets. **US / CA:** 10 digits, area code not starting with 0 or 1, optional leading 1 / +1. **GB:** 10 digits after the trunk 0 or +44. **IN:** 10 digits starting 6–9 (mobile), optional 0 / +91. **INTL** (or any other country code): + and 7–15 digits |
+| Phone (any format) (`tel`) | + and 10 or more digits, spaces, ( ) . - |
+| Number | a number; **Lowest / Highest number** with their own messages |
+| US ZIP code, Web address | 12345 or 12345-6789; https://… |
+
+**Behaviour change (December 2026):** `phone` used to be the same loose check as `tel`, so it
+accepted `----------`. Every existing `phone` field now uses its country's rule, US when nothing
+is set, so a number that isn't 10 real US digits is refused. Use **Phone (any format)** where any
+number should be accepted, or set the field's **Country** / the site's `default-country`.
+
+**Must match** (`Pattern` + `Pattern Message` columns, any text field): a regular expression the
+**whole** value must match, checked after the format. Example: `[A-Z]{2}\d{6}` for *AB123456*.
+`/…/i` ignores upper / lower case. Leading `^` and trailing `$` are optional. An expression that
+can't be read is ignored, so any value passes, and the builder shows a warning on the field. Values
+over 1,000 characters fail a Pattern without being tried.
+
+**Number range messages** (`Min Value Message`, `Max Value Message`): their own message for "too
+low" and "too high". When blank, the **Constraint Message** is used, as before, then the default.
+
+**Date of birth** (date field with **Age check** on): a date in the future is refused
+(`date-future` message), then the age must be within **Youngest / Oldest age**. **Browser
+autofill** = Date of birth (`Autocomplete` = `bday`) lets the browser fill all three parts.
+
+Checks run on leaving a field and on Save, in this order, and the first that fails is shown:
+required → format → must match → min / max characters → number range. A message on the field wins,
+then the site's `messages` tab, then the default. The error is linked to its field for screen
+readers (`aria-describedby`) and announced when it appears.
+
+Sample: `samples/default-fields.json` (all four default fields, a Pattern field and a UK phone).
+
+## Option lists (dropdown, radio buttons, checkboxes)
+
+**Options come from** (`Source` column): **This list** (`static`, the Options cell), **A sheet**
+(`datasource`: the `Datasource` cell, a sheet on the site), **The API** (`endpoint`:
+`Reference Endpoint`, after the form's API base URL, with the visitor's sign-in) or **A registered
+list** (`list`: the `List` cell, an ID of the lists tab). Radio buttons and checkboxes take sheets
+and lists too since December 2026.
+
+| Column | Builder setting | Meaning |
+|---|---|---|
+| `Request Method` | Method | `GET` (blank) or `POST`: the API only (sheets are always read) |
+| `Request Params` | Ask for | `name = value` lines. **API:** sent as query parameters (GET) or a JSON body (POST). **Sheet** (and the sample API): only the rows whose column `name` equals the value are offered. Values as in "Extra values to send": `store:field` (another answer), `urlParam:x`, `date:`, or plain text |
+| `Items Path` | Where the list is in the response | e.g. `results.items`; blank = the response, or its `data` / `items` / `options` |
+| `Label Path` / `Value Path` | Label / Value of each item | e.g. `name` / `code`; blank = guessed (Label / Value, id / value, code / name, label / value) |
+| `Cache Minutes` | Keep for | keep the response in the browser tab for so many minutes; blank = this page only |
+
+- **Cascading lists:** a `store:field` value makes the list depend on that field. It waits
+  (shows nothing but an empty choice) until that field is answered, reloads when it changes, and
+  drops a choice that is no longer offered. Example: *State* with `Country = store:country` on
+  a sheet with a `Country` column. Chains work (country → state → city); pre-filled answers are
+  loaded parents first.
+- **Requests are shared:** the same request is made once per page (a sheet once, however it is
+  filtered); `Cache Minutes` also keeps it for the browser tab.
+- **When a list can't be loaded**, the static **Options** are offered instead with a note
+  (`options-failed-fallback` message), or, without Options, a note that the choices couldn't
+  be loaded (`options-failed`). The note is announced and linked to the field. A sheet or API
+  without an address quietly uses the Options (as before).
+- **Long sheets:** Edge Delivery returns 1,000 rows per request; longer sheets are read page by
+  page (up to 20,000 rows). Before December 2026 rows after the first 1,000 were cut off.
+
+## Who can send a form, and how it is sent
+
+**Who can send it** (`Requires Sign-in` on the form row): blank = **signed-in visitors only**, as
+before. `false` = **anyone**:
+- the form is sent without a sign-in (no `Authorization` header when nobody is signed in);
+- no "please sign in" notice;
+- on the sample API a signed-out visitor's save is kept as `anonymous`.
+
+A signed-in visitor's token is still sent. The builder suggests a robot check for every public
+form that saves.
+
+**Robot check** (`Captcha`): `turnstile` (Cloudflare Turnstile) or `recaptcha` (Google
+reCAPTCHA v2).
+- It appears before the form's first button, with the site key from the site settings
+  (`turnstile-site-key` / `recaptcha-site-key`).
+- Its token is sent with the answers as `captchaToken` (`Captcha Field` to rename it). Sending
+  waits until the check is done (`captcha-required`). A check that can't load blocks sending
+  (`captcha-failed`) rather than letting it through.
+- **The server must verify the token with the secret key**: the browser can't
+  (docs/submit-service-proposal.md).
+- The builder preview shows a placeholder: real keys only work on the site's domain.
+- The provider's script comes from its fixed address, never from a sheet.
+
+**How it is sent** (Saving):
+
+| Column | Builder setting | Meaning |
+|---|---|---|
+| `Submit HTTP method` | Method | POST (blank), PUT, PATCH, or **GET**: the answers as query parameters (`q=tennis&filter.kind=school&levels=1&levels=3`), no body |
+| `Body Format` | Send as | blank = **JSON** (as before), `form` = form-urlencoded, `multipart` = multipart/form-data. Nested answers use dots (`contact.email`), a list repeats its key. A form with a **file upload** is always sent as multipart |
+| `Request Headers` | Extra headers | one `Name: value` per line; the value may be `urlParam:x`, `store:field` … **Non-secret only:** `Authorization`, `Cookie`, `Content-Type`, `Host` … and any name with *token, secret, password, key, auth, session* or *credential* are refused, and the builder says so. Client code is public: secrets belong on the server |
+
+Button actions use the same headers and body format. The sign-in token is only ever added by the
+block (`Authorization: Bearer …`), never from a sheet.
+
+## Also send to: email, a sheet, a webhook (the submit service)
+
+A form can also (or only) send its answers by **email** (with a PDF of the answers), add a
+**row to a sheet** in the site's own content, and call a **webhook**. That is done by the submit
+service (`services/submit-service`, an Adobe App Builder action): the browser can't send email
+or write to the site, and must never hold the keys to do it.
+
+| Column (form row) | Builder setting (Also send to) | Meaning |
+|---|---|---|
+| `Email To` | Email the answers to | comma-separated addresses (the team). Only domains the service allows (`EMAIL_TO_DOMAINS`) get it |
+| `Email Subject` | Email subject | may name fields in braces: `Contact from {name}`. Blank = `New submission: <form title>` |
+| `Email Reply-To Field` | Replies go to | the field whose address replies go to (e.g. `email`) |
+| `Email Copy To Field` | Send the visitor a copy at | also send the visitor a copy, to the address in this field. **Only on a form with a robot check** (so nobody can use the service to send mail to any address) |
+| `Attach PDF` | Attach a PDF of the answers | `true`: the email(s) carry a PDF of the answers |
+| `Sheet` | Add a row to the sheet | a sheet path in the site, e.g. `/forms/submissions/contact` (created on the first submission). Columns: Submitted At, Reference, Page, then one per answer; files as their names |
+| `Webhook` | Forward to a webhook | an `https://` address on a host the service allows (`WEBHOOK_HOSTS`); the JSON is signed (`X-Form-Signature: sha256=…`) |
+| `Submit Service` | Submit service address | the service's address; blank = the site setting `submit-service` |
+
+How it works:
+- **Any of `Email To`, `Sheet` or `Webhook`** makes the form use the service. A form with a
+  `Data Submission Endpoint` saves to its API first, then the service (a failed save sends no
+  email). Without an endpoint the service is the save.
+- The service reads **what to do from the published form** (`<form>.json` on the site's .live
+  host), never from the request: a visitor can't add recipients, sheets or webhooks. It re-checks
+  every answer with the form's own rules (the same code as the block: `checks.js`, `conditions.js`,
+  sub-forms included).
+- With a **robot check**, its token goes to the service, which verifies it with the secret key
+  (a token is good once, so the API doesn't get it).
+- Files go to the service with the answers: **at most 1 MB per form in all** (Adobe I/O Runtime's
+  limit). The builder warns when the file uploads' Max Size (× Max Files) add up to more.
+- What the visitor sees (messages tab keys): `service-invalid` (the service refused an answer),
+  `service-too-large`, `service-partial` (received, but e.g. the email couldn't be sent: the save
+  counts as done, with a reference), `service-missing` (no service address), `save-failed`.
+- **Nothing is sent from the builder preview or while previewing as a persona**
+  (`service-preview` is added to the status).
+- A button with its own action (Action API) doesn't use the service; only the form's save does.
+- The service doesn't check sign-in: a "signed-in only" form that also sends email should still
+  have a robot check if it matters who sends it.
+
+The builder checks: no service address, an address that isn't https, a bad email address, a copy
+without a robot check, a sheet that isn't a site path, a webhook that isn't https, files over 1 MB,
+and (as for every public form) a public form without a robot check.
+
+## More field types
+
+| + Add | Tab | What it is |
+|---|---|---|
+| **Long text** | `form-text`, Format `textarea` | A `<textarea>` (`Rows`: visible lines, default 4), with every check a text field has (required, characters, Pattern …) |
+| **Consent checkbox** | `form-consent` | One checkbox with a sentence (`Label`; `[text](url)` makes a link) and optional terms above it (`Description`). Sends `Value` when ticked (blank = `true`), `false` when not. Required = must be ticked (`consent-required`) |
+| **File upload** | `form-file` | `Accept` (`.pdf, image/*`), `Max Size` (MB per file), `Multiple` + `Max Files`. Checked in the browser (`file-type`, `file-too-big`, `file-too-many`); **the server must check again**. Sent as multipart; not carried to a next form; the sample API shows name, size and type. GET can't send files (the builder flags it) |
+| **Hidden value** | `form-hidden` | Sent with the form, not shown: `Value` is plain text, `urlParam:utm_source`, `date:` or `store:field`; pre-fill can replace it; a rule can leave it out. Not for secrets |
+
+Sample: `samples/public-contact.json` (public, robot check, long text, two hidden values, consent,
+optional file).
+
+## Lookup (type-ahead search)
+
+**+ Add → Lookup (type-ahead search)** (`form-lookup` tab): a field that searches an API as the
+visitor types and offers the results in a list, like an address or school search.
+
+| Column | Builder setting | Meaning |
+|---|---|---|
+| `Endpoint` | API path | e.g. `/v1/schools/search`, after the form's API base URL (or an https:// address) |
+| `Query Param` | Send the typed text as | default `q`: `…/search?q=lin` |
+| `Request Params` | Also ask for | more `name = value` lines, as for option lists |
+| `Min Chars` / `Debounce` / `Max Results` | Search after / Wait / Show at most | defaults 2 characters / 300 ms / 10 |
+| `Results Path`, `Label Path`, `Value Path` | where the results, labels and values are | blank = the response or its `data` / `items` / `results`; Label / label / name; Value / value / id |
+| `Must Pick From Results` | Only a picked result counts | typed text alone is refused (`lookup-must-pick`) |
+| `Fill Map` | Picking a result also fills | `result path -> field` lines, e.g. `address.city -> city` |
+
+Keyboard: ↓ / ↑ move through the results (↓ opens them), Enter picks, Escape closes (again:
+clears), Tab leaves. It is an ARIA 1.2 combobox (`role=combobox`, `aria-autocomplete=list`,
+`aria-expanded`, `aria-activedescendant`, a `listbox`), and a polite status line says
+*Searching…*, how many results there are, or that there are none (`lookup-*` messages). On the
+sample API the endpoint's sheet holds every row: results are the rows whose label contains the
+typed text. The answer is the picked result's value.
+
+Sample: `samples/lookup-cascading.json` (cascading Country → State, two registered lists, a
+lookup with Fill Map).
 
 ## Layout mode (like AEM's layout mode)
 
@@ -305,7 +569,13 @@ sheet is read from the local copy `/configs/form-builder-org.json`.
 - **Hooks** (a brand's or theme's JS, default export, all optional): `onRender`, `validators`,
   `beforeSubmit`, `afterSubmit`, `onStep`, `visitorFromProfile`. A theme's hook wins over the
   brand's; validators are merged. A hook that throws is logged and skipped. **Brand checks:** a
-  field's Brand check (`Validator` cell) names one of these validators.
+  field's Brand check (`Validator` cell) names one of these validators: `(value, ctx) → ''` (fine)
+  or a message. `ctx.field` is the field's data name and `ctx.values` the form's current answers,
+  so a check can compare fields (*Confirm email* = `ctx.values.email`). A check may be
+  **asynchronous** (return a Promise, e.g. ask a server): it runs once typing pauses (400 ms), at
+  once on leaving the field, and is awaited on Save, a button's own action and a wizard's Next;
+  meanwhile the field shows *Checking…* (`checking` message) and is `aria-busy`. An answer for a
+  value that has since changed is ignored. Details: `blocks/form-container/validators.js`.
 
 ### One-time setup of the org sheet
 

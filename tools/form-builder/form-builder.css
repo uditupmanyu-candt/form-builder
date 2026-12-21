@@ -254,6 +254,25 @@ textarea {
   display: none;
 }
 
+/* the menu's groups (Default fields, Fields, Layout): a heading across both columns */
+.fb-add-group {
+  display: contents;
+}
+
+.fb-add-group-title {
+  grid-column: 1 / -1;
+  margin: 8px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fb-muted, inherit);
+}
+
+.fb-add-group:first-child .fb-add-group-title {
+  margin-top: 0;
+}
+
 .fb-add-item {
   padding: 6px 8px;
   text-align: left;

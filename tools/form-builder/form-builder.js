@@ -14,7 +14,7 @@
  * back, so the form-container block and the raw sheet keep working unchanged.
  */
 import {
-  ADD_MENU, TYPES, isOn,
+  ADD_GROUPS, ADD_MENU, TYPES, isOn,
 } from './schema.js';
 import {
   BREAKPOINTS, addNode, brandOf, buildTree, columnsOf, camelCase, duplicateNode, effectiveLayout,
@@ -31,15 +31,17 @@ import {
   brandAssets, loadOrgBrands, mergeHooks, orgSheetUrl, resolveBrand,
 } from '../../blocks/form-container/brands/brands.js';
 import { NUMBER_OPS } from '../../blocks/form-container/conditions.js';
-import { normaliseOptions } from '../../blocks/form-container/form-utils.js';
+import { compilePattern } from '../../blocks/form-container/form-utils.js';
+import { extractOptions, optionSpec } from '../../blocks/form-container/options.js';
+import { parseHeaders } from '../../blocks/form-container/submit.js';
 import {
   client, codeSite, connect, contentBackend, fileName, isFormWorkbook, listSites, loadPreset,
   loadStarter, normalisePath, sheetDependencies,
 } from './da.js';
 import { contentSite, sitePreviewOrigin, useContentSite } from './content.js';
 import {
-  CONFIG_PATH, defaultBrand, defaultConfig, loadConfig, parseConfig, presetsFor, startFolder,
-  upsertPresetRow,
+  CONFIG_PATH, DEFAULT_DOB_MIN_AGE, defaultBrand, defaultConfig, loadConfig, parseConfig,
+  presetsFor, startFolder, upsertPresetRow,
 } from './config.js';
 import { pickFolder, pickForms } from './folder-picker.js';
 import { pickForm } from './form-picker.js';
@@ -254,15 +256,16 @@ function schedulePreview() {
 
 /** Options of dropdowns that load from a shared sheet (fetched once, for rules + checks). */
 const sourceOptions = new Map();
-function loadSource(url) {
-  if (!url || sourceOptions.has(url)) return;
-  sourceOptions.set(url, null);
+/** A dropdown's sheet, read the way the field reads it (its paths), keyed by sheet + paths. */
+function loadSource(key, url, spec) {
+  if (!url || sourceOptions.has(key)) return;
+  sourceOptions.set(key, null);
   fetch(url).then((r) => (r.ok ? r.json() : null)).then((json) => {
-    sourceOptions.set(url, json ? normaliseOptions(json) : []);
+    sourceOptions.set(key, json ? extractOptions(json, spec) : []);
     runChecks();
     renderOutline();
     renderSettings();
-  }).catch(() => sourceOptions.set(url, []));
+  }).catch(() => sourceOptions.set(key, []));
 }
 
 /**
@@ -446,16 +449,102 @@ function runChecks() {
   if (!state.tree) { state.problems = []; return; }
   const sources = new Map();
   state.tree.nodes.forEach((n) => {
-    if (n.kind === 'form-dropdown' && n.row && /^datasource$/i.test(n.row.Source)) {
-      loadSource(text(n.row.Datasource));
-      sources.set(dataName(n), text(n.row.Datasource));
+    if (n.kind === 'form-dropdown' && n.row && /^(datasource|sheet)$/i.test(n.row.Source)) {
+      const spec = optionSpec(n.row);
+      const key = [spec.url, spec.itemsPath, spec.labelPath, spec.valuePath].join('|');
+      loadSource(key, spec.url, spec);
+      sources.set(dataName(n), key);
     }
   });
   const optionsFor = (name) => sourceOptions.get(sources.get(name)) || null;
   const apis = state.config.fromSheet ? state.config.apis : null;
   state.problems = [
     ...checkRules(state.tree, { optionsFor, apis }), ...brandProblems(), ...includeProblems(),
+    ...patternProblems(), ...optionProblems(), ...sendProblems(),
   ];
+}
+
+/** How a form is sent: secret-looking headers, a robot check without key, files and GET. */
+function sendProblems() {
+  const problems = [];
+  state.tree.forms.forEach((form) => {
+    const { row } = form;
+    if (!row) return;
+    const add = (message, level = 'warn') => problems.push({ key: form.key, level, message });
+    parseHeaders(row['Request Headers']).refused.forEach((name) => add(`The header "${name}" is not sent: secrets (and headers the browser sets) don't belong in a form.`));
+    const captcha = text(row.Captcha).toLowerCase();
+    if (captcha && state.config.fromSheet && !state.config.settings.captchaKeys?.[captcha]) {
+      add(`The robot check needs ${captcha}-site-key in the site settings: until then the form can't be sent.`);
+    }
+    const anyone = /^(false|no|0|off)$/i.test(text(row['Requires Sign-in']));
+    const service = ['Email To', 'Sheet', 'Webhook'].some((c) => text(row[c]));
+    if (anyone && !captcha && (text(row['Data Submission Endpoint']) || service)) {
+      add('Anyone can send this form: add a robot check (Captcha) so it can\'t be flooded with spam.');
+    }
+    const files = descendants(form).filter((n) => n.kind === 'form-file' && n.row);
+    if (files.length && /^get$/i.test(text(row['Submit HTTP method']))) add('Files can\'t be sent with GET: use POST or PUT.', 'error');
+
+    /* Also send to (the submit service) */
+    if (!service) return;
+    const address = text(row['Submit Service']) || state.config.settings.submitService;
+    if (!address && state.config.fromSheet) add('"Also send to" needs the submit service: set submit-service in the site settings (or the address here). Until then the form can\'t be sent.', 'error');
+    else if (text(row['Submit Service']) && !/^https:\/\/[^\s/]+/i.test(text(row['Submit Service']))) add('The submit service address must start with https://.', 'error');
+    const badEmails = text(row['Email To']).split(/[\s,;]+/).filter(Boolean)
+      .filter((a) => !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(a));
+    if (badEmails.length) add(`Not an email address: ${badEmails.join(', ')}.`, 'error');
+    if (text(row['Email Copy To Field']) && !captcha) add('A copy to the visitor is only sent on a form with a robot check (Captcha).');
+    if (text(row.Sheet) && !/^\/[a-z0-9][a-z0-9/_-]*$/i.test(text(row.Sheet))) add('The sheet must be a path in this site, like /forms/submissions/contact (no .json).', 'error');
+    if (text(row.Webhook) && !/^https:\/\/[^\s/]+/i.test(text(row.Webhook))) add('The webhook must be an https:// address.', 'error');
+    // I/O Runtime: 1 MB per request, files included
+    const several = (n) => /^(true|yes|x|1)$/i.test(text(n.row.Multiple));
+    const totalMb = files.reduce((sum, n) => {
+      const each = Number(text(n.row['Max Size'])) || Infinity; // blank = no limit
+      const count = several(n) ? Math.max(1, Number.parseInt(text(n.row['Max Files']), 10) || 1) : 1;
+      return sum + each * count;
+    }, 0);
+    if (totalMb > 1) add('The submit service takes at most 1 MB per form, files included: set each file upload\'s Max Size (and Max Files) so they add up to 1 MB or less.');
+  });
+  return problems;
+}
+
+/** Option lists and lookups that can't work: an unknown list, a store: field that isn't there. */
+function optionProblems() {
+  const problems = [];
+  const names = new Set([...state.tree.nodes.values()]
+    .filter((n) => n.row && dataName(n)).map(dataName));
+  const lists = state.config.lists || [];
+  state.tree.nodes.forEach((n) => {
+    if (!n.row || !['form-dropdown', 'form-options', 'form-lookup'].includes(n.kind)) return;
+    const add = (message, level = 'warn') => problems.push({ key: n.key, level, message });
+    if (n.kind !== 'form-lookup' && /^list$/i.test(text(n.row.Source))) {
+      const id = text(n.row.List);
+      if (!id) add('Options come from a registered list, but no list is picked.');
+      else if (state.config.fromSheet
+        && !lists.some((l) => l.id.toLowerCase() === id.toLowerCase())) {
+        add(`There is no list "${id}" in the lists tab of the site settings: the static options are used.`);
+      }
+    }
+    if (n.kind === 'form-lookup' && !text(n.row.Endpoint)) add('This lookup has no API path to search.');
+    String(n.row['Request Params'] || '').split('\n').forEach((line) => {
+      const field = line.match(/=\s*store:\s*(.+)$/)?.[1]?.trim();
+      if (field && !names.has(field)) add(`"Ask for" reads the answer "${field}", but no field is saved as "${field}".`);
+    });
+  });
+  return problems;
+}
+
+/** Text fields whose Pattern can't be read: the form ignores it, so any value passes. */
+function patternProblems() {
+  const problems = [];
+  state.tree.nodes.forEach((n) => {
+    if (n.kind !== 'form-text' || !text(n.row?.Pattern)) return;
+    compilePattern(n.row.Pattern, (reason) => problems.push({
+      key: n.key,
+      level: 'warn',
+      message: `The "Must match" expression can't be read (${reason}), so the form ignores it and accepts any value here.`,
+    }));
+  });
+  return problems;
 }
 const problemsOf = (key) => state.problems.filter((p) => p.key === key);
 
@@ -1369,31 +1458,51 @@ function addItem(item) {
     status('Select a wizard (or a step in it) first: steps go inside a wizard.', 'error');
     return;
   }
-  const values = { ...item.values };
-  const type = TYPES[item.kind];
-  if (type.nameCol) values[type.nameCol] = camelCase(values[type.labelCol]);
-  const key = edit(() => {
-    const opts = { afterKey, columns: type.columns };
-    const added = addNode(state.wb, item.kind, containerId, values, opts);
+  // the row values of each field this entry adds ("Saved as" from the label)
+  const prepare = (kind, values) => {
+    const v = { ...values };
+    const type = TYPES[kind];
+    if (type.nameCol) v[type.nameCol] = camelCase(v[type.labelCol]);
+    return v;
+  };
+  const first = prepare(item.kind, {
+    ...item.values,
+    ...(item.minAge ? { 'Min Age': state.config.settings.dobMinAge || DEFAULT_DOB_MIN_AGE } : {}),
+  });
+  const more = (item.also || []).map((a) => ({ kind: a.kind, values: prepare(a.kind, a.values) }));
+  const layout = item.layout || {};
+  const keys = [];
+  edit(() => {
+    const added = addNode(state.wb, item.kind, containerId, first, {
+      afterKey, columns: TYPES[item.kind].columns, layout,
+    });
+    keys.push(added);
     // a new wizard comes with its first steps
     const wizardId = added.split(':')[1];
     (item.steps || []).forEach((title) => addNode(state.wb, 'form-container', wizardId, {
       Title: title, 'Title Level': 'h3',
-    }, { columns: type.columns }));
+    }, { columns: TYPES[item.kind].columns }));
+    // more fields of the same entry (e.g. Last name), each right after the previous one
+    more.forEach((m) => {
+      keys.push(addNode(state.wb, m.kind, containerId, m.values, {
+        afterKey: keys[keys.length - 1], columns: TYPES[m.kind].columns, layout,
+      }));
+    });
     return added;
   });
-  // make the new field's "Saved as" unique as well
-  const node = state.tree.nodes.get(key);
-  const col = TYPES[item.kind].nameCol;
-  if (col) {
+  // make each new field's "Saved as" unique as well
+  keys.forEach((key) => {
+    const node = state.tree.nodes.get(key);
+    const col = TYPES[node?.kind]?.nameCol;
+    if (!col) return;
     const names = new Set([...state.tree.nodes.values()]
       .filter((n) => n !== node && n.row && TYPES[n.kind]?.nameCol)
       .map(dataName));
     let name = node.row[col];
     for (let i = 2; names.has(name); i += 1) name = `${node.row[col]}${i}`;
     node.row[col] = name;
-  }
-  select(key);
+  });
+  select(keys[0]);
   changed();
 }
 
@@ -1567,12 +1676,22 @@ function renderOutline() {
   const menuId = nextId('fb-add');
   const menu = h('div', {
     class: 'fb-add-menu', id: menuId, hidden: true, role: 'menu',
-  }, ADD_MENU.map((item) => h('button', {
-    type: 'button',
-    role: 'menuitem',
-    class: 'fb-add-item',
-    onclick: () => { menu.hidden = true; addItem(item); },
-  }, item.label)));
+  }, ADD_GROUPS.map((group) => {
+    const items = ADD_MENU.filter((item) => (item.group || 'Fields') === group);
+    if (!items.length) return null;
+    const headingId = nextId('fb-add-group');
+    return h(
+      'div',
+      { class: 'fb-add-group', role: 'group', 'aria-labelledby': headingId },
+      h('p', { class: 'fb-add-group-title', id: headingId }, group),
+      items.map((item) => h('button', {
+        type: 'button',
+        role: 'menuitem',
+        class: 'fb-add-item',
+        onclick: () => { menu.hidden = true; addItem(item); },
+      }, item.label)),
+    );
+  }));
   const addButton = h('button', {
     type: 'button',
     class: 'fb-button fb-primary',
@@ -1713,6 +1832,19 @@ function control(row, f, node) {
         },
       }, opts.map(([v, l]) => h('option', { value: v, selected: v === value }, l)))), apiHint);
     }
+    case 'list-picker': {
+      // the registered option lists: the settings sheet's lists tab
+      const lists = state.config.lists || [];
+      const opts = [['', 'Pick a list…'], ...lists.map((l) => [l.id, `${l.label} (${l.source}: ${l.url})`])];
+      if (value && !opts.some(([v]) => v.toLowerCase() === value.toLowerCase())) opts.push([value, `${value} (not in the lists tab)`]);
+      const listHint = lists.length ? null : h('p', { class: 'fb-hint' }, 'Add lists to the lists tab of the site settings sheet (/configs/form-builder) to pick them here.');
+      return h('div', {}, wrap(h('select', {
+        id,
+        'aria-describedby': described,
+        dataset: { col: f.col },
+        onchange: (e) => commitCell(row, f.col, e.target.value),
+      }, opts.map(([v, l]) => h('option', { value: v, selected: v.toLowerCase() === value.toLowerCase() }, l)))), listHint);
+    }
     case 'field-picker': {
       // the form's fields (by data name) this button sends
       const chosen = new Set(value.split(/[\s,]+/).filter(Boolean));
@@ -1733,6 +1865,20 @@ function control(row, f, node) {
       });
       [...chosen].filter((n) => !names.includes(n)).forEach((n) => box.append(h('p', { class: 'fb-problem fb-problem-warn' }, `"${n}" is not a field in this form.`)));
       return box;
+    }
+    case 'field-select': {
+      // one of the form's fields (by data name), e.g. the email field replies go to
+      const fields = descendants(formNodeOf(node))
+        .filter((n) => n.type === 'field' && dataName(n) && (!f.kinds || f.kinds.includes(n.kind)));
+      const opts = [['', f.none || 'None'], ...[...new Set(fields.map(dataName))]
+        .map((n) => [n, `${labelOf(fields.find((x) => dataName(x) === n))} (${n})`])];
+      if (value && !opts.some(([v]) => v === value)) opts.push([value, `${value} (not a field in this form)`]);
+      return wrap(h('select', {
+        id,
+        'aria-describedby': described,
+        dataset: { col: f.col },
+        onchange: (e) => { commitCell(row, f.col, e.target.value); refreshSettings(id); },
+      }, opts.map(([v, l]) => h('option', { value: v, selected: v === value }, l))));
     }
     case 'validator': {
       const opts = [['', 'None'], ...state.brand.validators.map((v) => [v, v])];

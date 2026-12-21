@@ -165,8 +165,9 @@ main .form-container.block {
   margin: 0 0 var(--gap-sm);
 }
 
-/* shared control look (inputs and selects) */
+/* shared control look (inputs, text areas and selects) */
 .form-container .fc-item input:not([type='radio'], [type='checkbox']),
+.form-container .fc-item textarea,
 .form-container .fc-item select {
   box-sizing: border-box;
   width: 100%;
@@ -179,7 +180,15 @@ main .form-container.block {
   border-radius: var(--fc-radius);
 }
 
+/* long text (form-text Constraint textarea) */
+.form-container .fc-item textarea {
+  min-height: calc(var(--fc-control-height) * 2);
+  line-height: 1.5;
+  resize: vertical;
+}
+
 .form-container .fc-item input:focus-visible,
+.form-container .fc-item textarea:focus-visible,
 .form-container .fc-item select:focus-visible,
 .form-container .fc-item button:focus-visible {
   outline: 2px solid var(--fc-accent);
@@ -187,14 +196,16 @@ main .form-container.block {
 }
 
 .form-container .fc-item.is-readonly input:not([type='radio'], [type='checkbox']),
+.form-container .fc-item.is-readonly textarea,
 .form-container .fc-item.is-readonly select {
   color: var(--fc-muted);
   background: var(--fc-option-bg);
   border-style: dashed;
 }
 
+/* the text comes from the `locked` message (set on the label by the block) */
 .form-container .fc-item.is-locked .fc-label::after {
-  content: ' (locked)';
+  content: attr(data-locked);
   font-weight: 400;
   text-transform: none;
   color: var(--fc-muted);
@@ -212,12 +223,27 @@ main .form-container.block {
   content: '⚠ ';
 }
 
+/* a list whose choices couldn't be loaded (options.js), and an asynchronous brand check that
+   is still running (validators.js): quiet notes, not errors */
+.form-container .fc-options-note,
+.form-container .fc-checking {
+  margin: var(--gap-sm) 0 0;
+  font-size: var(--body-font-size-s);
+  color: var(--fc-muted);
+}
+
+.form-container .fc-options-note[hidden],
+.form-container .fc-checking[hidden] {
+  display: none;
+}
+
 /* .is-fresh: fields a button just cleared start over (no messages until edited or sent again) */
 .form-container .fc-item:has(:user-invalid) .fc-error:not(:empty, .is-fresh *) {
   display: block;
 }
 
 .form-container .fc-item input:user-invalid:not([type='radio'], [type='checkbox'], .is-fresh *),
+.form-container .fc-item textarea:user-invalid:not(.is-fresh *),
 .form-container .fc-item select:user-invalid:not(.is-fresh *) {
   border: 2px solid var(--fc-error);
 }
@@ -488,4 +514,20 @@ main .form-container.block.fc-has-popup {
   .form-container .fc-item {
     grid-column: var(--fc-span-d, 1 / -1);
   }
+}
+
+/* a hidden field (form-hidden) takes no room */
+.form-container .fc-item.fc-hidden-field {
+  display: none;
+}
+
+/* robot check (captcha.js) */
+.form-container .fc-captcha-note {
+  margin: var(--gap-xs) 0 0;
+  font-size: var(--body-font-size-s);
+  color: var(--fc-muted);
+}
+
+.form-container .fc-captcha-note:empty {
+  margin: 0;
 }

@@ -1,0 +1,38 @@
+# Adobe App Builder project: the Form Builder submit service (one web action).
+# Deploy: see README.md. Values in $… come from the environment (.env locally; never commit it).
+application:
+  runtimeManifest:
+    packages:
+      form-builder:
+        license: Apache-2.0
+        actions:
+          submit:
+            function: actions/submit/index.js
+            web: 'yes'
+            runtime: nodejs:22
+            inputs:
+              LOG_LEVEL: info
+              SITES: $SITES
+              TURNSTILE_SECRET: $TURNSTILE_SECRET
+              RECAPTCHA_SECRET: $RECAPTCHA_SECRET
+              EMAIL_PROVIDER: $EMAIL_PROVIDER
+              EMAIL_FROM: $EMAIL_FROM
+              EMAIL_TO_DOMAINS: $EMAIL_TO_DOMAINS
+              MAX_RECIPIENTS: $MAX_RECIPIENTS
+              GRAPH_TENANT_ID: $GRAPH_TENANT_ID
+              GRAPH_CLIENT_ID: $GRAPH_CLIENT_ID
+              GRAPH_CLIENT_SECRET: $GRAPH_CLIENT_SECRET
+              SENDGRID_API_KEY: $SENDGRID_API_KEY
+              SMTP_URL: $SMTP_URL
+              WEBHOOK_SECRET: $WEBHOOK_SECRET
+              WEBHOOK_HOSTS: $WEBHOOK_HOSTS
+            annotations:
+              # the raw body (multipart with files); CORS is answered by the action itself
+              raw-http: true
+              # public: visitors aren't Adobe users. Protection = origin allow-list, robot check,
+              # server-side checks, actions read from the published form only
+              require-adobe-auth: false
+              final: true
+            limits:
+              timeout: 60000
+              memory: 512
