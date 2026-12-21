@@ -33,6 +33,18 @@ export const DEFAULT_MESSAGES = Object.freeze({
   'min-value': 'Please enter {min} or more',
   'max-value': 'Please enter {max} or less',
 
+  /* option lists (options.js) and type-ahead lookups (form-lookup) */
+  'options-failed': 'We couldn\'t load the choices. Please try again later.',
+  'options-failed-fallback': 'We couldn\'t load the latest choices, so a standard list is shown.',
+  checking: 'Checking…',
+  'lookup-min': 'Type at least {min} characters to search',
+  'lookup-searching': 'Searching…',
+  'lookup-results': '{n} results. Use the up and down arrows to choose one.',
+  'lookup-result': '1 result. Use the up and down arrows to choose it.',
+  'lookup-none': 'No results',
+  'lookup-failed': 'We couldn\'t search just now. Please try again.',
+  'lookup-must-pick': 'Please choose one of the results',
+
   /* field parts */
   'date-months': 'January, February, March, April, May, June, July, August, September, October, November, December',
   'date-month': 'Month',
@@ -63,6 +75,9 @@ export const DEFAULT_MESSAGES = Object.freeze({
   'preview-sample': 'Preview — sample data. ',
   'previewing-as': 'Previewing as: {name}. Nothing is sent.',
   'what-was-sent': 'What was sent (sample API)',
+  'preview-not-sent': 'Preview only: not sent (previewing as {name}).',
+  'sample-kept': ' (sample API: kept in this browser)',
+  'button-no-api': 'This button has no API to send to yet.',
 
   /* pop-up */
   'popup-title': 'Form',

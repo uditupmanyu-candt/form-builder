@@ -11,7 +11,7 @@
  */
 
 export const COMPONENT_TABS = [
-  'form-text', 'form-dropdown', 'form-options', 'form-date', 'form-button', 'form-include',
+  'form-text', 'form-dropdown', 'form-options', 'form-date', 'form-lookup', 'form-button', 'form-include',
 ];
 export const TABS = ['form-container', ...COMPONENT_TABS, 'order'];
 export const ORDER_COLUMNS = ['Container', 'Component', 'ID', 'Desktop Cols', 'Tablet Cols', 'Mobile Cols'];
@@ -358,7 +358,8 @@ export function addNode(wb, kind, containerId, values, {
   afterKey = null, columns = [], layout = {},
 } = {}) {
   const tree = buildTree(wb);
-  const labelCol = kind === 'form-text' ? 'Label' : 'Title';
+  // the label column of the row's type: Label (text fields, lookups) or Title (the others)
+  const labelCol = ['form-text', 'form-lookup'].includes(kind) ? 'Label' : 'Title';
   const id = kind === 'form-container'
     ? uniqueId(wb, 'form-container', values.Title || 'section')
     : uniqueId(wb, kind, values[labelCol] || values['Element name'] || kind.replace('form-', ''));

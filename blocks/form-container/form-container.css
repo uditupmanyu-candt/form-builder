@@ -212,6 +212,20 @@ main .form-container.block {
   content: '⚠ ';
 }
 
+/* a list whose choices couldn't be loaded (options.js), and an asynchronous brand check that
+   is still running (validators.js): quiet notes, not errors */
+.form-container .fc-options-note,
+.form-container .fc-checking {
+  margin: var(--gap-sm) 0 0;
+  font-size: var(--body-font-size-s);
+  color: var(--fc-muted);
+}
+
+.form-container .fc-options-note[hidden],
+.form-container .fc-checking[hidden] {
+  display: none;
+}
+
 /* .is-fresh: fields a button just cleared start over (no messages until edited or sent again) */
 .form-container .fc-item:has(:user-invalid) .fc-error:not(:empty, .is-fresh *) {
   display: block;

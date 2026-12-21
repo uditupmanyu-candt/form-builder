@@ -22,6 +22,10 @@
  *             /udit/drafts/udit/sample-api/users),
  *             default-country (phone checks: US, CA, GB, IN or INTL; blank = US),
  *             dob-min-age (Min Age of a new "Date of birth" field; blank = 18)
+ *   lists     ID | Label | Source (sheet | api) | URL | Items Path | Label Path | Value Path |
+ *             Owner
+ *             registered option lists: a dropdown or choice group with Source = list picks one
+ *             (the block reads this tab itself; see blocks/form-container/options.js)
  *   messages  key | value
  *             rewording / translation of the form block's own texts; keys and defaults in
  *             blocks/form-container/messages.js (the block reads this tab itself)
@@ -63,6 +67,7 @@ export function defaultConfig() {
   return {
     brands: [],
     apis: [],
+    lists: [],
     presets: builtInPresets(),
     settings: {
       defaultBrand: '', defaultFolder: DEFAULT_FOLDER, presetsFolder: '', allowBlank: true, profileEndpoint: '', defaultCountry: '', dobMinAge: DEFAULT_DOB_MIN_AGE,
@@ -153,6 +158,23 @@ export function parseConfig(json) {
     if (/^\d{1,3}$/.test(raw['dob-min-age'])) settings.dobMinAge = raw['dob-min-age'];
     else warn(`dob-min-age should be a whole number of years (got "${raw['dob-min-age']}").`);
   }
+
+  /* lists: the block reads them itself; here they feed the List picker and checks */
+  const listIds = new Set();
+  rows(json, 'lists').forEach((r, i) => {
+    const id = text(r.ID);
+    if (!id && !text(r.URL)) return;
+    if (!id) { warn(`List row ${i + 1}: an ID is needed.`); return; }
+    if (listIds.has(id.toLowerCase())) { warn(`List "${id}" is listed twice: the first row is used.`); return; }
+    const source = text(r.Source).toLowerCase() || 'sheet';
+    if (!['sheet', 'api'].includes(source)) { warn(`List "${id}": Source should be sheet or api (got "${r.Source}").`); return; }
+    const url = text(r.URL);
+    if (!url.startsWith('/') && !/^https:\/\//i.test(url)) { warn(`List "${id}": URL must be a path (/…) or an https:// address.`); return; }
+    listIds.add(id.toLowerCase());
+    config.lists.push({
+      id, label: text(r.Label) || id, source, url, itemsPath: text(r['Items Path']), labelPath: text(r['Label Path']), valuePath: text(r['Value Path']), owner: text(r.Owner),
+    });
+  });
 
   /* messages: the block reads them itself; here only check the keys */
   rows(json, 'messages').forEach((r, i) => {

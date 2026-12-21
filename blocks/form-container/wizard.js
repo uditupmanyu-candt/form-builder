@@ -187,11 +187,16 @@ export default function createWizard({
     onStep({ index, count: list.length, el: current });
   }
 
-  function go(delta) {
+  async function go(delta) {
     const list = available();
     const index = list.indexOf(current);
     if (delta > 0) {
-      const invalid = componentsIn(current).filter((c) => !c.validate());
+      const fields = componentsIn(current);
+      // asynchronous brand checks of this step finish first (validators.js)
+      if (fields.some((c) => c.validateAsync)) {
+        await Promise.all(fields.map((c) => c.validateAsync?.()));
+      }
+      const invalid = fields.filter((c) => !c.validate());
       current.querySelectorAll('input, select, textarea').forEach(syncAria);
       if (invalid.length) {
         stepError.textContent = text(row['Step Error Message']);

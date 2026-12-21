@@ -1,12 +1,25 @@
 {
-  ":names": ["brands", "themes", "settings"],
+  ":names": [
+    "brands",
+    "themes",
+    "settings"
+  ],
   ":type": "multi-sheet",
   ":version": 3,
   "brands": {
     "total": 2,
     "offset": 0,
     "limit": 2,
-    "columns": ["ID", "Label", "Description", "Repo", "Ref", "CSS", "JS", "Old IDs"],
+    "columns": [
+      "ID",
+      "Label",
+      "Description",
+      "Repo",
+      "Ref",
+      "CSS",
+      "JS",
+      "Old IDs"
+    ],
     "data": [
       {
         "ID": "default",
@@ -31,10 +44,18 @@
     ]
   },
   "themes": {
-    "total": 3,
+    "total": 4,
     "offset": 0,
-    "limit": 3,
-    "columns": ["Brand", "ID", "Label", "Description", "CSS", "JS", "Old IDs"],
+    "limit": 4,
+    "columns": [
+      "Brand",
+      "ID",
+      "Label",
+      "Description",
+      "CSS",
+      "JS",
+      "Old IDs"
+    ],
     "data": [
       {
         "Brand": "default",
@@ -62,6 +83,15 @@
         "CSS": "blocks/form-container/brands/usta/themes/usta-wizard/usta-wizard.css",
         "JS": "",
         "Old IDs": "usta-wizard"
+      },
+      {
+        "Brand": "default",
+        "ID": "test-checks",
+        "Label": "Test checks",
+        "Description": "Tests only: brand checks (asynchronous, cross-field)",
+        "CSS": "",
+        "JS": "test/fixtures/brands/test-checks.js",
+        "Old IDs": ""
       }
     ]
   },
@@ -69,9 +99,15 @@
     "total": 1,
     "offset": 0,
     "limit": 1,
-    "columns": ["key", "value"],
+    "columns": [
+      "key",
+      "value"
+    ],
     "data": [
-      { "key": "default-brand", "value": "default" }
+      {
+        "key": "default-brand",
+        "value": "default"
+      }
     ]
   }
 }

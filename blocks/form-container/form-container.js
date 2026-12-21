@@ -67,9 +67,11 @@ import {
 } from './brands/brands.js';
 import { isSampleApi, sampleGet, sampleSave } from './sample-api.js';
 import { msg } from './messages.js';
-import { loadSiteConfig } from './site-config.js';
+import { loadSiteConfig, siteLists } from './site-config.js';
+import { fetchSheetAll } from './options.js';
+import { attachBrandCheck } from './validators.js';
 
-const COMPONENTS = ['form-text', 'form-dropdown', 'form-options', 'form-date', 'form-button'];
+const COMPONENTS = ['form-text', 'form-dropdown', 'form-options', 'form-date', 'form-lookup', 'form-button'];
 const RULE_TABS = ['form-container', ...COMPONENTS];
 const VISITOR = 'visitor.';
 const isVisitorName = (name) => text(name).startsWith(VISITOR);
@@ -354,17 +356,42 @@ export default async function decorate(block) {
   const authToken = (c) => (persona ? '' : getToken({ key: inherited(c, 'Auth Token Key') }));
   // the sample API (sheets standing in for the real API, see sample-api.js): who is asking
   const sampleUser = persona?.name || '';
+  // the form's current answers, for option lists that read them (set per form below)
+  const answersOf = new Map();
+  /**
+   * Option lists (options.js): a sheet is read in full and filtered here; an API gets the params
+   * as a query (GET) or a JSON body (POST), with the sign-in; the sample API answers from its
+   * sheets (filtered here); an https:// address (a registered list) is called without sign-in.
+   */
+  const optionsRequest = (c) => async ({
+    kind, url, method, params,
+  }) => {
+    if (kind === 'sheet') return { json: await fetchSheetAll(url, fetchJson), filter: true };
+    const base = inherited(c, 'API Base');
+    const absolute = /^https:\/\//i.test(url);
+    if (!absolute && isSampleApi(base)) {
+      const r = await sampleGet(base, url, sampleUser, (u) => fetchSheetAll(u, fetchJson));
+      return { json: r.ok ? r.json : null, filter: true };
+    }
+    const target = absolute ? url : `${base}${url}`;
+    const token = absolute ? '' : authToken(c);
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    let r;
+    if (method === 'POST') {
+      const body = {};
+      params.forEach(([k, v]) => setPath(body, k, v));
+      r = await request(target, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    } else {
+      const query = new URLSearchParams(params).toString();
+      const sep = target.includes('?') ? '&' : '?';
+      r = await request(query ? `${target}${sep}${query}` : target, token ? { headers } : undefined);
+    }
+    return { json: r.ok ? r.json : null, filter: false };
+  };
   const ctxFor = (c) => ({
-    fetchSheet: (url) => fetchJson(url),
-    fetchApi: async (path) => {
-      if (isSampleApi(inherited(c, 'API Base'))) {
-        const r = await sampleGet(inherited(c, 'API Base'), path, sampleUser, fetchJson);
-        return r.ok ? r.json : null;
-      }
-      const token = authToken(c);
-      const r = await request(`${inherited(c, 'API Base')}${path}`, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
-      return r.ok ? r.json : null;
-    },
+    request: optionsRequest(c),
+    lists: siteLists(),
+    values: () => answersOf.get(topOf(c))?.() || {},
   });
 
   const orderRows = sheetRows(workbook, 'order');
@@ -383,19 +410,15 @@ export default async function decorate(block) {
     const component = await create(def, ctxFor(container));
     // a brand check named in the `Validator` cell runs after the field's own checks
     const check = brand.hooks.validators?.[text(def.Validator)];
+    // (it may be asynchronous, and reads the form's current answers: validators.js)
     if (typeof check === 'function' && typeof component.message === 'function') {
-      const own = component.message.bind(component);
-      component.message = function message() {
-        const problem = own();
-        if (problem || this.readonly || this.el.hidden) return problem;
-        try {
-          return String(check(this.getValue(), hookCtx) || '');
-        } catch (e) {
-          // eslint-disable-next-line no-console
-          console.warn(`form-container brand "${brand.id}": validator ${text(def.Validator)} failed`, e);
-          return '';
-        }
-      };
+      attachBrandCheck(component, check, {
+        context: () => Object.freeze({
+          ...hookCtx, field: component.name, values: answersOf.get(topOf(container))?.() || {},
+        }),
+        // eslint-disable-next-line no-console
+        warn: (e) => console.warn(`form-container brand "${brand.id}": validator ${text(def.Validator)} failed`, e),
+      });
     }
     return { row, container, component };
   }));
@@ -439,7 +462,8 @@ export default async function decorate(block) {
     form.append(top.el);
     block.append(form);
 
-    const components = top.components.filter((c) => c.controls.length);
+    // a list waiting for the field it depends on has no controls yet, but is a field
+    const components = top.components.filter((c) => c.controls.length || c.reloadOptions);
     const buttons = top.components.filter((c) => c.kind === 'form-button');
     const byControl = new WeakMap();
     components.forEach((c) => c.controls.forEach((ctrl) => byControl.set(ctrl, c)));
@@ -513,6 +537,63 @@ export default async function decorate(block) {
         c.el.classList.add('is-locked');
       }
     });
+
+    /* cascading option lists: lists whose request reads other answers (Request Params
+       `store:field`) load now, parents first, with the pre-filled answers; then again when a
+       field they read changes. A choice that is no longer offered is cleared. */
+    const answers = () => {
+      const out = clone(data);
+      components.forEach((c) => {
+        if (c.name && !isVisitorName(c.name) && !c.el.hidden) setPath(out, c.name, c.getValue());
+      });
+      return out;
+    };
+    answersOf.set(top, answers);
+    // a lookup's Fill Map: picking a result fills other fields (rules see it as an edit)
+    components.filter((c) => 'fillField' in c).forEach((c) => {
+      c.fillField = (name, value) => {
+        const target = components.find((x) => x !== c && x.name === name);
+        if (!target || target.readonly) return;
+        target.setValue(value ?? null);
+        target.controls[0]?.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+    });
+    const listsReading = (name) => components
+      .filter((c) => c.reloadOptions && c.dependsOn?.includes(name));
+    const register = (c) => c.controls.forEach((ctrl) => byControl.set(ctrl, c));
+    const reloadList = async (c) => {
+      await c.reloadOptions(answers());
+      register(c);
+      if (c.readonly) c.setReadonly(true);
+    };
+    /** Reload the lists that read `name`, then the lists reading those (once each). */
+    const cascade = async (name, seen = new Set()) => {
+      await Promise.all(listsReading(name).filter((c) => !seen.has(c)).map(async (c) => {
+        seen.add(c);
+        const before = JSON.stringify(c.getValue() ?? null);
+        await reloadList(c);
+        c.validate();
+        if (JSON.stringify(c.getValue() ?? null) !== before) await cascade(c.name, seen);
+      }));
+    };
+    const dependent = components.filter((c) => c.reloadOptions && c.dependsOn?.length);
+    const loadDependent = async () => {
+      const done = new Set();
+      const prefilled = data; // the answers to put back once each list has its options
+      // parents first: a list waits until the lists it reads have loaded (a few rounds at most)
+      for (let round = 0; round < dependent.length && done.size < dependent.length; round += 1) {
+        const ready = dependent.filter((c) => !done.has(c) && c.dependsOn
+          .every((n) => !dependent.some((d) => d.name === n && !done.has(d))));
+        const batch = ready.length ? ready : dependent.filter((c) => !done.has(c)); // a loop: all
+        // eslint-disable-next-line no-await-in-loop
+        await Promise.all(batch.map(async (c) => {
+          await reloadList(c);
+          c.setValue(getPath(prefilled, c.name), { fromApi: true });
+          done.add(c);
+        }));
+      }
+    };
+    if (dependent.length) await loadDependent();
 
     // what was loaded, to tell which fields the visitor changed (Send back: changed fields)
     const snapshot = (c) => JSON.stringify(c.getValue() ?? null);
@@ -606,6 +687,12 @@ export default async function decorate(block) {
         updateVisibility();
         components.forEach((c) => c.validate());
         syncAria(e.target);
+        if (comp.name && listsReading(comp.name).length) {
+          cascade(comp.name).then(() => {
+            updateVisibility();
+            setButtons();
+          });
+        }
       } else if (e.target.hasAttribute('aria-invalid')) {
         syncAria(e.target);
       }
@@ -618,6 +705,8 @@ export default async function decorate(block) {
       comp.applyTransform?.();
       comp.validate();
       syncAria(e.target);
+      // an asynchronous brand check runs now (not after the typing pause)
+      comp.validateAsync?.().then(() => syncAria(e.target));
     });
     // inline messages replace the browser bubbles; focus the first invalid field
     let focusPending = false;
@@ -636,6 +725,7 @@ export default async function decorate(block) {
         dirty = false;
         setButtons();
         updateVisibility();
+        if (dependent.length) loadDependent().then(updateVisibility);
       });
     });
 
@@ -657,6 +747,7 @@ export default async function decorate(block) {
       const scope = scopeOf(b);
       quietOutside(scope);
       scope.forEach((c) => c.applyTransform?.());
+      await Promise.all(scope.map((c) => c.validateAsync?.()));
       const invalid = scope.filter((c) => !c.validate());
       scope.forEach((c) => c.controls.forEach(syncAria));
       if (invalid.length) {
@@ -668,12 +759,12 @@ export default async function decorate(block) {
       const target = act.endpoint || text(row['Data Submission Endpoint']);
       const method = act.endpoint ? act.method : (text(row['Submit HTTP method']).toUpperCase() || 'POST');
       if (!target) {
-        b.setStatus('This button has no API to send to yet.', true);
+        b.setStatus(msg('button-no-api'), true);
         return;
       }
       const sample = isSampleApi(base);
       if (persona && !sample) {
-        b.setStatus(`Preview only: not sent (previewing as ${persona.label}).`);
+        b.setStatus(msg('preview-not-sent', { name: persona.label }));
         return;
       }
       if (!(sample ? sampleUser && sampleUser !== 'signed-out' : signedIn)) {
@@ -701,7 +792,7 @@ export default async function decorate(block) {
           const mapped = parseEqualsMap(row['Error Map']).find(({ key }) => key === String(r.json?.errorCode));
           throw new Error(mapped?.value || '');
         }
-        b.setStatus(`${b.successTitle || msg('sent')}${sample ? ' (sample API: kept in this browser)' : ''}`);
+        b.setStatus(`${b.successTitle || msg('sent')}${sample ? msg('sample-kept') : ''}`);
         if (sample) b.showSent?.(payload); // what this button sent (never shown for a real API)
         // cleared fields start over: no messages until they are edited or sent again
         if (act.clear) {
@@ -745,6 +836,7 @@ export default async function decorate(block) {
       const own = components.filter((c) => !claimed.has(c)); // the form's own fields
       if (claimed.size) quietOutside(own);
       own.forEach((c) => c.applyTransform?.());
+      await Promise.all(own.map((c) => c.validateAsync?.()));
       const invalid = own.filter((c) => !c.validate());
       // a button's own fields are checked by that button
       if (claimed.size) own.forEach((c) => c.controls.forEach(syncAria));
@@ -779,7 +871,7 @@ export default async function decorate(block) {
       }
       const sample = isSampleApi(inherited(top, 'API Base'));
       if (persona && !sample) { // never send anything while previewing as a test persona
-        button?.setStatus(`Preview only: not sent (previewing as ${persona.label}).`);
+        button?.setStatus(msg('preview-not-sent', { name: persona.label }));
         return;
       }
       if (!signedIn) {
@@ -835,7 +927,7 @@ export default async function decorate(block) {
         initial = new Map(components.map((c) => [c, snapshot(c)]));
         wizards.forEach((w) => w.done());
         dirty = false;
-        button?.setStatus(`${button.successTitle || msg('saved')}${sample ? ' (sample API: kept in this browser)' : ''}`);
+        button?.setStatus(`${button.successTitle || msg('saved')}${sample ? msg('sample-kept') : ''}`);
         if (sample) button?.showSent?.(payload); // what the form sent (never shown for a real API)
         if (nextPage) continueToNext();
         else if (text(row['Redirect URL'])) window.location.href = text(row['Redirect URL']);

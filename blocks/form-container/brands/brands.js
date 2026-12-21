@@ -28,7 +28,8 @@
  * CSS sets --fc-* tokens (form-container.css) on `.form-container.fc-brand-<brand>` (brand file)
  * and `.form-container.fc-theme-<theme>` (theme file). A .js file's default export = hooks, all
  * optional (a theme's hook wins over the brand's; validators are merged):
- *   onRender(form, ctx) · validators: { name(value, ctx) → '' | message } · beforeSubmit(payload,
+ *   onRender(form, ctx) · validators: { name(value, ctx) → '' | message, or a Promise of one:
+ *   see validators.js; ctx also has field and values } · beforeSubmit(payload,
  *   ctx) → payload · afterSubmit(result, ctx) · onStep(step, ctx) · visitorFromProfile(profile)
  * ctx = { brand, theme, visitor (read-only visitor.* values), persona (true while previewing) }.
  * A hook that throws is logged and skipped: the form keeps working. When the org sheet can't be

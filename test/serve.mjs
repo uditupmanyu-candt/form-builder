@@ -33,13 +33,54 @@ export function fileFor(pathname) {
   return file.startsWith(base) ? file : null;
 }
 
+/**
+ * A sheet as Edge Delivery serves it: `limit` rows (default 1000) from `offset`, with the real
+ * `total`. Other JSON is served as it is.
+ */
+export function pageSheet(json, search) {
+  if (!json || !Array.isArray(json.data)) return json;
+  const params = new URLSearchParams(search);
+  const offset = Math.max(0, Number(params.get('offset')) || 0);
+  const limit = Math.max(1, Number(params.get('limit')) || 1000);
+  const total = json.data.length;
+  return {
+    ...json, total, offset, limit, data: json.data.slice(offset, offset + limit),
+  };
+}
+
+/**
+ * A stand-in for a real API (not the sample API): /api/options answers GET (query) and POST
+ * (JSON body) with { results: { items: [{ name, code }] } }, one item per parameter received,
+ * plus `received` (what came in, for the tests). Never in production code.
+ */
+async function api(req, res, search) {
+  let params = Object.fromEntries(new URLSearchParams(search));
+  if (req.method === 'POST') {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    params = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+  }
+  const items = Object.entries(params).map(([k, v]) => ({ name: `${k}: ${v}`, code: `${k}-${v}` }));
+  res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify({ received: { method: req.method, params }, results: { items } }));
+}
+
 export function start(port = 0) {
   const server = createServer(async (req, res) => {
-    const { pathname } = new URL(req.url, 'http://localhost');
+    const { pathname, search } = new URL(req.url, 'http://localhost');
+    if (pathname === '/api/options') {
+      await api(req, res, search);
+      return;
+    }
     const file = fileFor(pathname);
     try {
       if (!file) throw new Error('outside');
-      const body = await readFile(file);
+      let body = await readFile(file);
+      if (extname(file) === '.json' && /^\/(configs|forms)\//.test(pathname)) {
+        // a test form can point at this server's own address: {{origin}}
+        const origin = `http://${req.headers.host}`;
+        body = JSON.stringify(pageSheet(JSON.parse(String(body).replaceAll('{{origin}}', origin)), search));
+      }
       res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
       res.end(body);
     } catch {

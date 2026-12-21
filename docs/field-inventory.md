@@ -15,8 +15,8 @@ recommendation for each gap.
   Conditions pages. Anything not confirmed there is marked **unverified**.
 - Our facts are from `main` at `ee9959c` (`tools/form-builder/schema.js`,
   `blocks/form-container/components/*`, `blocks/form-container/form-container.js`).
-- **Updated after Phase A** (branch `feature/fb-phase-a-fields`): rows marked **(A)** changed
-  status. Section 1 describes `main` before Phase A, with Phase A changes noted.
+- **Updated after Phase A** (branch `feature/fb-phase-a-fields`) and **Phase B**
+  (`feature/fb-phase-b-sources`): rows marked **(A)** / **(B)** changed status. Section 1 describes `main` before Phase A, with Phase A changes noted.
 
 ## 1. What we have today
 
@@ -124,9 +124,9 @@ pop-up display with `#link` opening; brands / themes from one org sheet.
 | **Phone** | Required, **Validation Pattern** (regex), Min / Max characters, messages, Autofill. No country-code setting documented | `form-text` phone (per **Country**) / tel (any format) + Pattern | **Built (A)**: US / CA, GB, IN, international | Keep. More countries on request |
 | **Numeric Box** | Smallest / largest number, Exclude Minimum / Maximum Value, Number Type (integer / decimal), display format + locale, step, min / max / required / script messages | `form-text` number + Min / Max Value + Min / Max Value Message (A) | **Partial**: separate messages **built (A)**; no exclusive bounds, no integer type, no step, no locale format | **Defer** exclusive bounds, integer, step |
 | **Date Picker** | Minimum / Maximum Date, Exclude min / max, Display + Edit Format, Default Date, Required, min / max / format / required messages | `form-date` (month / day / year selects), Start / End Year, Age Verification + Min / Max Age, Date of birth default (A) | **Partial**: Date of birth **built (A)**; no min/max date, no calendar, no formats, no default date | **Defer** min/max date + native date input option |
-| **Drop-down List** | Listed component; multiple selection: **unverified** | `form-dropdown` | **Built** (single choice); multi-select Missing | Keep. Option sources: **build** B1–B4. Multi-select: **defer** |
-| **Radio Button** | Listed component | `form-options` Radio Group | **Built** | Sheet + list sources: **build** (B4) |
-| **Checkbox Group** | Listed component | `form-options` Checkbox Group | **Built**; no min/max number of ticks | Sheet + list sources: **build** (B4). Min/max ticks: **defer** |
+| **Drop-down List** | Listed component; multiple selection: **unverified** | `form-dropdown`: static, sheet, API (GET / POST, params, paths), registered list, cascading, cache (B) | **Built** (single choice); multi-select Missing | Keep. Multi-select: **defer** |
+| **Radio Button** | Listed component | `form-options` Radio Group; sheet + list sources (B) | **Built** | Keep |
+| **Checkbox Group** | Listed component | `form-options` Checkbox Group; sheet + list sources (B) | **Built**; no min/max number of ticks | Min/max ticks: **defer** |
 | **Checkbox** (single) | Listed component | none (a one-option Checkbox Group works around it) | **Missing** | **Build** as consent checkbox (C4) |
 | **Switch** | Boolean ON / OFF: On / Off Display Text, On / Off Data Value | none | **Missing** | **Defer** (single checkbox with a switch style later) |
 | **Terms and Conditions** | Composite: text + consent checkbox ("Show Approval Option") + optional links; "Show as a pop-up" | none (a section Description + checkbox group approximates it) | **Missing** | **Build** consent / terms checkbox (C4) |
@@ -151,14 +151,15 @@ pop-up display with `#link` opening; brands / themes from one org sheet.
 | **Validation: Min / Max characters** | Text Box, Phone | form-text Min / Max chars + messages | **Built** | Keep |
 | **Validation: Min / Max value** | Numeric Box (+ exclude min / max) | form-text number Min / Max Value | **Partial** (no exclusive, shared message) | See Numeric Box |
 | **Validation: Min / Max date** | Date Picker (+ exclude) | form-date Start / End Year, Age Verification | **Partial** | See Date Picker |
-| **Validation: custom function / script** | "Script Validation Message" on components; rule-editor custom functions: **unverified** in detail | Brand **Validator** (sync function from `brand.js`) | **Partial**: sync only, no other field values | **Build** async + cross-field (B5) |
+| **Validation: custom function / script** | "Script Validation Message" on components; rule-editor custom functions: **unverified** in detail | Brand **Validator** from `brand.js`: synchronous or asynchronous (debounced, awaited on save), with the form's current answers (B) | **Built (B)** | Keep |
+| **Type-ahead lookup** | Not among the 30 Core Components listed (**unverified** elsewhere in AEM Forms) | `form-lookup`: ARIA 1.2 combobox, endpoint search, must pick, Fill Map (B) | **Built (B)** | Keep |
 | **Autofill attribute** | Text Box, Phone | Autocomplete column (text, and `bday` on date since A); default fields set it (A) | **Built** | Keep |
 | **Default Value** | Text Box, Phone, Date Picker (Default Date) | none (prefill / Preview Data only) | **Missing** | **Defer** (open question) |
 | **Short description / Help text** | Help Content tab | Description, Help Message (info icon) | **Built** | Keep |
 | **Text for screen readers** | Accessibility tab | Aria Label (form row only); labels / errors wired with `aria-describedby` | **Partial** | **Defer** per-field override |
 | **Hide / Disable component** | Basic tab | Conditions (+ leave out), Make read only / Readonly | **Built** (hide), **Partial** (disable = read only) | Keep |
 
-## 3. Phase A: done
+## 3. Phase A and Phase B: done
 
 Built on `feature/fb-phase-a-fields`: strict `phone` per country with `tel` unchanged; Name
 (First + Last name pair) and Date of birth defaults with autofill and their own checks; the
@@ -167,3 +168,10 @@ Built on `feature/fb-phase-a-fields`: strict `phone` per country with `tel` unch
 Max Value messages and translatable month names; the default fields as a group in the + Add
 panel; `samples/default-fields.json`. Details: tools/form-builder/README.md, "Fields and their
 checks" and "messages tab".
+
+Phase B (`feature/fb-phase-b-sources`): option lists for dropdowns and radio / checkbox groups
+from a sheet, an API (GET / POST, params, items / label / value paths) or a registered list (the
+settings sheet's `lists` tab), shared requests with an optional cache, the static Options as
+fallback with a note, cascading lists (`store:field` params), long sheets read past 1,000 rows,
+asynchronous and cross-field brand checks, and the `form-lookup` type-ahead. Details:
+tools/form-builder/README.md, "Option lists" and "Lookup".

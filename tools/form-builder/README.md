@@ -73,6 +73,24 @@ Document Authoring.
 | `default-country` | `US` / `CA` / `GB` / `IN` / `INTL` | How `phone` fields are checked when their **Country** is blank (blank = `US`). Read by the form block on the site too |
 | `dob-min-age` | `18` | **Min Age** of a new **Date of birth** field (+ Add → Default fields). Blank = 18 |
 
+### `lists` tab (optional: registered option lists)
+
+Lists many forms share, kept in one place (like ACS Commons generic lists). A dropdown or a
+radio / checkbox group with **Options come from: A registered list** picks one by ID.
+
+| ID | Label | Source | URL | Items Path | Label Path | Value Path | Owner |
+|---|---|---|---|---|---|---|---|
+| `us-states` | US states | `sheet` | `/forms/lists/us-states.json` | | | | Forms team |
+| `coach-types` | Coach types | `api` | `/v1/profile/coach-types` | | `label` | `code` | Membership |
+
+- **Source**: `sheet` (a sheet on the site, or an https:// address) or `api` (a path after the
+  form's **API base URL**, called with the visitor's sign-in; an https:// address is called
+  without it). **Owner** is for people (who to ask); the form doesn't use it.
+- The paths say where the items, labels and values are (blank = guessed, see "Option lists").
+  A field's own paths win over the list's.
+- The builder lists them in a **List** picker and warns about a list that isn't here, rows
+  without an ID, and URLs that aren't a path or https://. Preview / publish the sheet after a change.
+
 ### `messages` tab (optional: rewording or translating the form's own texts)
 
 Everything the form block shows by itself (not authored on a field): default error messages,
@@ -104,7 +122,11 @@ Everything the form block shows by itself (not authored on a field): default err
 | `load-failed` | We couldn't load your details just now, … |
 | `more-info` / `show-options` | More information about {label} / Show options for {label} |
 | `popup-title` / `popup-close` | Form / Close {title} |
-| `preview-sample` / `previewing-as` / `what-was-sent` / `popup-preview` … | Preview hosts and the builder preview only |
+| `options-failed` / `options-failed-fallback` | We couldn't load the choices. Please try again later. / We couldn't load the latest choices, so a standard list is shown. |
+| `checking` | Checking… (an asynchronous brand check is running) |
+| `lookup-min` / `lookup-searching` / `lookup-results` / `lookup-result` / `lookup-none` / `lookup-failed` / `lookup-must-pick` | Type at least {min} characters to search / Searching… / {n} results. Use the up and down arrows to choose one. / 1 result. … / No results / We couldn't search just now. Please try again. / Please choose one of the results |
+| `button-no-api` | This button has no API to send to yet. |
+| `preview-sample` / `previewing-as` / `preview-not-sent` / `sample-kept` / `what-was-sent` / `popup-preview` … | Preview hosts, the sample API and the builder preview only |
 
 The full list, with every default, is `DEFAULT_MESSAGES` in `blocks/form-container/messages.js`.
 The builder warns about unknown keys and empty values.
@@ -287,6 +309,61 @@ readers (`aria-describedby`) and announced when it appears.
 
 Sample: `samples/default-fields.json` (all four default fields, a Pattern field and a UK phone).
 
+## Option lists (dropdown, radio buttons, checkboxes)
+
+**Options come from** (`Source` column): **This list** (`static`, the Options cell), **A sheet**
+(`datasource`: the `Datasource` cell, a sheet on the site), **The API** (`endpoint`:
+`Reference Endpoint`, after the form's API base URL, with the visitor's sign-in) or **A registered
+list** (`list`: the `List` cell, an ID of the lists tab). Radio buttons and checkboxes take sheets
+and lists too since December 2026.
+
+| Column | Builder setting | Meaning |
+|---|---|---|
+| `Request Method` | Method | `GET` (blank) or `POST`: the API only (sheets are always read) |
+| `Request Params` | Ask for | `name = value` lines. **API:** sent as query parameters (GET) or a JSON body (POST). **Sheet** (and the sample API): only the rows whose column `name` equals the value are offered. Values as in "Extra values to send": `store:field` (another answer), `urlParam:x`, `date:`, or plain text |
+| `Items Path` | Where the list is in the response | e.g. `results.items`; blank = the response, or its `data` / `items` / `options` |
+| `Label Path` / `Value Path` | Label / Value of each item | e.g. `name` / `code`; blank = guessed (Label / Value, id / value, code / name, label / value) |
+| `Cache Minutes` | Keep for | keep the response in the browser tab for so many minutes; blank = this page only |
+
+- **Cascading lists:** a `store:field` value makes the list depend on that field. It waits
+  (shows nothing but an empty choice) until that field is answered, reloads when it changes, and
+  drops a choice that is no longer offered. Example: *State* with `Country = store:country` on
+  a sheet with a `Country` column. Chains work (country → state → city); pre-filled answers are
+  loaded parents first.
+- **Requests are shared:** the same request is made once per page (a sheet once, however it is
+  filtered); `Cache Minutes` also keeps it for the browser tab.
+- **When a list can't be loaded**, the static **Options** are offered instead with a note
+  (`options-failed-fallback` message), or, without Options, a note that the choices couldn't
+  be loaded (`options-failed`). The note is announced and linked to the field. A sheet or API
+  without an address quietly uses the Options (as before).
+- **Long sheets:** Edge Delivery returns 1,000 rows per request; longer sheets are read page by
+  page (up to 20,000 rows). Before December 2026 rows after the first 1,000 were cut off.
+
+## Lookup (type-ahead search)
+
+**+ Add → Lookup (type-ahead search)** (`form-lookup` tab): a field that searches an API as the
+visitor types and offers the results in a list, like an address or school search.
+
+| Column | Builder setting | Meaning |
+|---|---|---|
+| `Endpoint` | API path | e.g. `/v1/schools/search`, after the form's API base URL (or an https:// address) |
+| `Query Param` | Send the typed text as | default `q`: `…/search?q=lin` |
+| `Request Params` | Also ask for | more `name = value` lines, as for option lists |
+| `Min Chars` / `Debounce` / `Max Results` | Search after / Wait / Show at most | defaults 2 characters / 300 ms / 10 |
+| `Results Path`, `Label Path`, `Value Path` | where the results, labels and values are | blank = the response or its `data` / `items` / `results`; Label / label / name; Value / value / id |
+| `Must Pick From Results` | Only a picked result counts | typed text alone is refused (`lookup-must-pick`) |
+| `Fill Map` | Picking a result also fills | `result path -> field` lines, e.g. `address.city -> city` |
+
+Keyboard: ↓ / ↑ move through the results (↓ opens them), Enter picks, Escape closes (again:
+clears), Tab leaves. It is an ARIA 1.2 combobox (`role=combobox`, `aria-autocomplete=list`,
+`aria-expanded`, `aria-activedescendant`, a `listbox`), and a polite status line says
+*Searching…*, how many results there are, or that there are none (`lookup-*` messages). On the
+sample API the endpoint's sheet holds every row: results are the rows whose label contains the
+typed text. The answer is the picked result's value.
+
+Sample: `samples/lookup-cascading.json` (cascading Country → State, two registered lists, a
+lookup with Fill Map).
+
 ## Layout mode (like AEM's layout mode)
 
 Press **Layout** above the preview. For the device shown (Desktop, Tablet or Mobile):
@@ -395,7 +472,13 @@ sheet is read from the local copy `/configs/form-builder-org.json`.
 - **Hooks** (a brand's or theme's JS, default export, all optional): `onRender`, `validators`,
   `beforeSubmit`, `afterSubmit`, `onStep`, `visitorFromProfile`. A theme's hook wins over the
   brand's; validators are merged. A hook that throws is logged and skipped. **Brand checks:** a
-  field's Brand check (`Validator` cell) names one of these validators.
+  field's Brand check (`Validator` cell) names one of these validators: `(value, ctx) → ''` (fine)
+  or a message. `ctx.field` is the field's data name and `ctx.values` the form's current answers,
+  so a check can compare fields (*Confirm email* = `ctx.values.email`). A check may be
+  **asynchronous** (return a Promise, e.g. ask a server): it runs once typing pauses (400 ms), at
+  once on leaving the field, and is awaited on Save, a button's own action and a wizard's Next;
+  meanwhile the field shows *Checking…* (`checking` message) and is `aria-busy`. An answer for a
+  value that has since changed is ignored. Details: `blocks/form-container/validators.js`.
 
 ### One-time setup of the org sheet
 

@@ -1,0 +1,32 @@
+{
+  "total": 6,
+  "offset": 0,
+  "limit": 6,
+  "data": [
+    {
+      "Label": "Full-time Professional Coach (30+ hours)",
+      "Value": "FT_PROF_COACH"
+    },
+    {
+      "Label": "Part-Time Professional Coach (< 30 hours)",
+      "Value": "PT_PROF_COACH"
+    },
+    {
+      "Label": "College Coach",
+      "Value": "COLLEGE_COACH"
+    },
+    {
+      "Label": "School Coach",
+      "Value": "SCHOOL_COACH"
+    },
+    {
+      "Label": "Volunteer or Emerging Coach",
+      "Value": "VOLUNTEER_OR_EMERGING_COACH"
+    },
+    {
+      "Label": "Parent / Guardian Coach",
+      "Value": "PARENT_GUARDIAN_COACH"
+    }
+  ],
+  ":type": "sheet"
+}

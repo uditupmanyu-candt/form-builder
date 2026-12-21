@@ -52,9 +52,11 @@ sites: the dev dependencies (`axe-core`, `playwright-core`) and `test/` are for 
 | Command | What it does |
 |---|---|
 | `npm test` | Unit tests of the field checks (Pattern, name, phone per country, messages): Node's test runner, no browser |
-| `npm run test:browser` | The default fields (`samples/default-fields.json`) in Chromium on the real block: valid and invalid input, messages, autofill, and the builder preview with **Preview as** |
+| `npm run test:browser` | Both browser tests below |
+| `node test/default-fields.browser.mjs` | The default fields (`samples/default-fields.json`) in Chromium on the real block: valid and invalid input, messages, autofill, and the builder preview with **Preview as** |
+| `npm run test:sources` | Option lists and lookups: cascading lists, registered lists, the lookup (keyboard, ARIA, Fill Map), a 2,500-row sheet, fallbacks, API requests with paths, asynchronous and cross-field brand checks |
 | `npm run a11y [-- /sheet.json …]` | WCAG 2.1 A/AA check (axe-core) of forms as loaded, with errors showing, and as a test visitor |
-| `npm run serve` | A local server: `http://localhost:3456/test/form?form=/samples/default-fields.json` shows any form sheet on a test page (`/configs/*` and `/forms/*` come from `test/fixtures/`) |
+| `npm run serve` | A local server: `http://localhost:3456/test/form?form=/samples/default-fields.json` shows any form sheet on a test page (`/configs/*` and `/forms/*` come from `test/fixtures/`, sheets paged like Edge Delivery; `/api/options` is a stand-in API) |
 
 The browser checks need a Chromium for `playwright-core`: run `npx playwright-core install
 chromium` once, or set `PLAYWRIGHT_BROWSERS_PATH` to an installed one.

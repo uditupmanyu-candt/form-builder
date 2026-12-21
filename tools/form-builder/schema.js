@@ -20,6 +20,51 @@ const isWizard = (r) => /^wizard$/i.test(String(r.Display ?? '').trim());
 const inWizard = (r, info) => !!info?.parent && isWizard(info.parent);
 const usesVisitor = (r) => conditionNames(r.Conditions).some((n) => n.startsWith('visitor.'));
 const isStatic = (r) => !r.Source || /^static$/i.test(r.Source);
+const fromSheet = (r) => /^(datasource|sheet)$/i.test(r.Source || '');
+const fromApi = (r) => /^(endpoint|api)$/i.test(r.Source || '');
+const fromList = (r) => /^list$/i.test(r.Source || '');
+const fetched = (r) => !isStatic(r);
+/** Where a dropdown's or a choice group's options come from (blocks/form-container/options.js). */
+const OPTION_COLUMNS = ['Source', 'Datasource', 'Reference Endpoint', 'List', 'Request Method', 'Request Params', 'Items Path', 'Label Path', 'Value Path', 'Cache Minutes', 'Options'];
+const OPTION_FIELDS = [
+  {
+    col: 'Source', label: 'Options come from', input: 'select', options: [['static', 'This list'], ['datasource', 'A sheet'], ['endpoint', 'The API'], ['list', 'A registered list (lists tab)']],
+  },
+  {
+    col: 'Options', label: 'Options', input: 'options', hint: 'For a sheet, the API or a list: offered only when that can\'t be loaded.',
+  },
+  {
+    col: 'Datasource', label: 'Sheet', input: 'text', placeholder: '/forms/lists/us-states.json', when: fromSheet,
+  },
+  {
+    col: 'Reference Endpoint', label: 'API path', input: 'text', placeholder: '/v1/profile/coach-types', when: fromApi,
+  },
+  {
+    col: 'List', label: 'List', input: 'list-picker', when: fromList,
+  },
+  {
+    col: 'Request Method', label: 'Method', input: 'select', options: [['', 'GET'], ['POST', 'POST']], when: fromApi,
+  },
+  {
+    col: 'Request Params',
+    label: 'Ask for (one name = value per line)',
+    input: 'textarea',
+    hint: 'API: sent with the request. Sheet: only the rows whose column "name" has that value. store:field = another answer (the list reloads when it changes), urlParam:x, or plain text.',
+    when: fetched,
+  },
+  {
+    col: 'Items Path', label: 'Where the list is in the response', input: 'text', placeholder: 'e.g. results.items (blank = the response)', when: fetched,
+  },
+  {
+    col: 'Label Path', label: 'Label of each item', input: 'text', placeholder: 'e.g. name (blank = guessed)', when: fetched,
+  },
+  {
+    col: 'Value Path', label: 'Value of each item', input: 'text', placeholder: 'e.g. code (blank = guessed)', when: fetched,
+  },
+  {
+    col: 'Cache Minutes', label: 'Keep for (minutes)', input: 'number', min: 0, hint: 'Blank = this page only.', when: fetched,
+  },
+];
 const on = (v) => /^(true|yes|1|on)$/i.test(String(v ?? '').trim());
 
 const RULE = { col: 'Conditions', label: 'Show when', input: 'rule' };
@@ -336,24 +381,13 @@ export const TYPES = {
     label: 'Dropdown',
     labelCol: 'Title',
     nameCol: 'Name',
-    columns: ['ID', 'Title', 'Name', 'Source', 'Datasource', 'Reference Endpoint', 'Options', 'Add empty option', 'Automatically set the first option if the response is null', 'Readonly', 'Required', 'Required Message', 'Validator', 'Help Message', 'Description', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
+    columns: ['ID', 'Title', 'Name', ...OPTION_COLUMNS, 'Add empty option', 'Automatically set the first option if the response is null', 'Readonly', 'Required', 'Required Message', 'Validator', 'Help Message', 'Description', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
     groups: [
       { title: 'Basics', fields: [{ col: 'Title', label: 'Label', input: 'text' }] },
       {
         title: 'Options',
         fields: [
-          {
-            col: 'Source', label: 'Options come from', input: 'select', options: [['static', 'This list'], ['datasource', 'A shared sheet'], ['endpoint', 'The API']],
-          },
-          {
-            col: 'Options', label: 'Options', input: 'options', when: isStatic,
-          },
-          {
-            col: 'Datasource', label: 'Sheet', input: 'text', placeholder: '/forms/data/us-states.json', when: (r) => /^datasource$/i.test(r.Source),
-          },
-          {
-            col: 'Reference Endpoint', label: 'API path', input: 'text', when: (r) => /^endpoint$/i.test(r.Source),
-          },
+          ...OPTION_FIELDS,
           { col: 'Add empty option', label: 'Start with an empty choice', input: 'toggle' },
           { col: 'Automatically set the first option if the response is null', label: 'Pick the first option when there is no value', input: 'toggle' },
         ],
@@ -376,7 +410,7 @@ export const TYPES = {
     labelCol: 'Title',
     nameCol: 'Element name',
     typeLabel: (r) => (/checkbox/i.test(r.Type) ? 'Checkboxes' : 'Radio buttons'),
-    columns: ['ID', 'Element name', 'API Element Name', 'Type', 'Title', 'Description', 'Source', 'Reference Endpoint', 'Options', 'Required', 'Required Message', 'Validator', 'Collapsible on Mobile breakpoint', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
+    columns: ['ID', 'Element name', 'API Element Name', 'Type', 'Title', 'Description', ...OPTION_COLUMNS, 'Required', 'Required Message', 'Validator', 'Collapsible on Mobile breakpoint', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
     groups: [
       {
         title: 'Basics',
@@ -391,15 +425,7 @@ export const TYPES = {
       {
         title: 'Options',
         fields: [
-          {
-            col: 'Source', label: 'Options come from', input: 'select', options: [['static', 'This list'], ['endpoint', 'The API']],
-          },
-          {
-            col: 'Options', label: 'Options', input: 'options', when: isStatic,
-          },
-          {
-            col: 'Reference Endpoint', label: 'API path', input: 'text', when: (r) => /^endpoint$/i.test(r.Source),
-          },
+          ...OPTION_FIELDS,
           { col: 'Collapsible on Mobile breakpoint', label: 'Fold the list on phones', input: 'toggle' },
         ],
       },
@@ -414,6 +440,76 @@ export const TYPES = {
           },
           { col: 'API Element Name', label: 'API name (if different)', input: 'text' },
         ],
+      },
+    ],
+  },
+
+  'form-lookup': {
+    label: 'Lookup',
+    labelCol: 'Label',
+    nameCol: 'Name',
+    columns: ['ID', 'Label', 'Name', 'Hide Label', 'Input Placeholder', 'Autocomplete', 'Endpoint', 'Query Param', 'Request Params', 'Min Chars', 'Debounce', 'Max Results', 'Results Path', 'Label Path', 'Value Path', 'Must Pick From Results', 'Fill Map', 'Make read only', 'Lock if API not empty', 'Required', 'Required Message', 'Validator', 'Help Message', 'Description', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
+    groups: [
+      {
+        title: 'Basics',
+        fields: [
+          { col: 'Label', label: 'Label', input: 'text' },
+          {
+            col: 'Input Placeholder', label: 'Placeholder', input: 'text', placeholder: 'e.g. Start typing a school name',
+          },
+          { col: 'Hide Label', label: 'Hide the label (screen readers still read it)', input: 'toggle' },
+        ],
+      },
+      {
+        title: 'Search',
+        fields: [
+          {
+            col: 'Endpoint', label: 'API path', input: 'text', placeholder: '/v1/schools/search', hint: 'After the form\'s API base URL (or a full https:// address). Called as the visitor types.',
+          },
+          {
+            col: 'Query Param', label: 'Send the typed text as', input: 'text', placeholder: 'q',
+          },
+          {
+            col: 'Request Params', label: 'Also ask for (one name = value per line)', input: 'textarea', hint: 'store:field = another answer, urlParam:x, or plain text.',
+          },
+          {
+            col: 'Min Chars', label: 'Search after (characters)', input: 'number', min: 0, placeholder: '2',
+          },
+          {
+            col: 'Debounce', label: 'Wait after the last key (ms)', input: 'number', min: 0, placeholder: '300',
+          },
+          {
+            col: 'Max Results', label: 'Show at most', input: 'number', min: 1, placeholder: '10',
+          },
+          {
+            col: 'Results Path', label: 'Where the results are in the response', input: 'text', placeholder: 'e.g. results (blank = the response)',
+          },
+          {
+            col: 'Label Path', label: 'Label of each result', input: 'text', placeholder: 'e.g. name (blank = guessed)',
+          },
+          {
+            col: 'Value Path', label: 'Value of each result', input: 'text', placeholder: 'e.g. id (blank = guessed)',
+          },
+        ],
+      },
+      {
+        title: 'Picking',
+        fields: [
+          { col: 'Must Pick From Results', label: 'Only a picked result counts as an answer', input: 'toggle' },
+          {
+            col: 'Fill Map', label: 'Picking a result also fills (one result path -> field per line)', input: 'textarea', hint: 'e.g. address.city -> city',
+          },
+        ],
+      },
+      { title: 'Rules', fields: [...required, { col: 'Make read only', label: 'Read only', input: 'toggle' }, { col: 'Lock if API not empty', label: 'Lock once pre-filled', input: 'toggle' }, VALIDATOR] },
+      { title: 'Help text', fields: [help('Help Message'), description] },
+      { title: 'Show when', fields: SHOW_WHEN },
+      {
+        title: 'Data',
+        open: false,
+        fields: [{
+          col: 'Name', label: 'Saved as', input: 'text', hint: 'The data name sent to and read from the API.',
+        }],
       },
     ],
   },
@@ -636,6 +732,14 @@ export const ADD_MENU = [
   },
   {
     group: 'Fields', label: 'Date', kind: 'form-date', values: { Title: 'Date', 'Start Year': '1930', 'End Year': YEAR },
+  },
+  {
+    group: 'Fields',
+    label: 'Lookup (type-ahead search)',
+    kind: 'form-lookup',
+    values: {
+      Label: 'Search', 'Min Chars': '2', 'Must Pick From Results': 'true', Autocomplete: 'off',
+    },
   },
   {
     group: 'Fields', label: 'Button', kind: 'form-button', values: { Title: 'Submit', Type: 'submit' },

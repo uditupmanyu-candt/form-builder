@@ -31,7 +31,8 @@ import {
   brandAssets, loadOrgBrands, mergeHooks, orgSheetUrl, resolveBrand,
 } from '../../blocks/form-container/brands/brands.js';
 import { NUMBER_OPS } from '../../blocks/form-container/conditions.js';
-import { compilePattern, normaliseOptions } from '../../blocks/form-container/form-utils.js';
+import { compilePattern } from '../../blocks/form-container/form-utils.js';
+import { extractOptions, optionSpec } from '../../blocks/form-container/options.js';
 import {
   client, codeSite, connect, contentBackend, fileName, isFormWorkbook, listSites, loadPreset,
   loadStarter, normalisePath, sheetDependencies,
@@ -254,15 +255,16 @@ function schedulePreview() {
 
 /** Options of dropdowns that load from a shared sheet (fetched once, for rules + checks). */
 const sourceOptions = new Map();
-function loadSource(url) {
-  if (!url || sourceOptions.has(url)) return;
-  sourceOptions.set(url, null);
+/** A dropdown's sheet, read the way the field reads it (its paths), keyed by sheet + paths. */
+function loadSource(key, url, spec) {
+  if (!url || sourceOptions.has(key)) return;
+  sourceOptions.set(key, null);
   fetch(url).then((r) => (r.ok ? r.json() : null)).then((json) => {
-    sourceOptions.set(url, json ? normaliseOptions(json) : []);
+    sourceOptions.set(key, json ? extractOptions(json, spec) : []);
     runChecks();
     renderOutline();
     renderSettings();
-  }).catch(() => sourceOptions.set(url, []));
+  }).catch(() => sourceOptions.set(key, []));
 }
 
 /**
@@ -446,17 +448,45 @@ function runChecks() {
   if (!state.tree) { state.problems = []; return; }
   const sources = new Map();
   state.tree.nodes.forEach((n) => {
-    if (n.kind === 'form-dropdown' && n.row && /^datasource$/i.test(n.row.Source)) {
-      loadSource(text(n.row.Datasource));
-      sources.set(dataName(n), text(n.row.Datasource));
+    if (n.kind === 'form-dropdown' && n.row && /^(datasource|sheet)$/i.test(n.row.Source)) {
+      const spec = optionSpec(n.row);
+      const key = [spec.url, spec.itemsPath, spec.labelPath, spec.valuePath].join('|');
+      loadSource(key, spec.url, spec);
+      sources.set(dataName(n), key);
     }
   });
   const optionsFor = (name) => sourceOptions.get(sources.get(name)) || null;
   const apis = state.config.fromSheet ? state.config.apis : null;
   state.problems = [
     ...checkRules(state.tree, { optionsFor, apis }), ...brandProblems(), ...includeProblems(),
-    ...patternProblems(),
+    ...patternProblems(), ...optionProblems(),
   ];
+}
+
+/** Option lists and lookups that can't work: an unknown list, a store: field that isn't there. */
+function optionProblems() {
+  const problems = [];
+  const names = new Set([...state.tree.nodes.values()]
+    .filter((n) => n.row && dataName(n)).map(dataName));
+  const lists = state.config.lists || [];
+  state.tree.nodes.forEach((n) => {
+    if (!n.row || !['form-dropdown', 'form-options', 'form-lookup'].includes(n.kind)) return;
+    const add = (message, level = 'warn') => problems.push({ key: n.key, level, message });
+    if (n.kind !== 'form-lookup' && /^list$/i.test(text(n.row.Source))) {
+      const id = text(n.row.List);
+      if (!id) add('Options come from a registered list, but no list is picked.');
+      else if (state.config.fromSheet
+        && !lists.some((l) => l.id.toLowerCase() === id.toLowerCase())) {
+        add(`There is no list "${id}" in the lists tab of the site settings: the static options are used.`);
+      }
+    }
+    if (n.kind === 'form-lookup' && !text(n.row.Endpoint)) add('This lookup has no API path to search.');
+    String(n.row['Request Params'] || '').split('\n').forEach((line) => {
+      const field = line.match(/=\s*store:\s*(.+)$/)?.[1]?.trim();
+      if (field && !names.has(field)) add(`"Ask for" reads the answer "${field}", but no field is saved as "${field}".`);
+    });
+  });
+  return problems;
 }
 
 /** Text fields whose Pattern can't be read: the form ignores it, so any value passes. */
@@ -1757,6 +1787,19 @@ function control(row, f, node) {
           changed({ settings: true });
         },
       }, opts.map(([v, l]) => h('option', { value: v, selected: v === value }, l)))), apiHint);
+    }
+    case 'list-picker': {
+      // the registered option lists: the settings sheet's lists tab
+      const lists = state.config.lists || [];
+      const opts = [['', 'Pick a list…'], ...lists.map((l) => [l.id, `${l.label} (${l.source}: ${l.url})`])];
+      if (value && !opts.some(([v]) => v.toLowerCase() === value.toLowerCase())) opts.push([value, `${value} (not in the lists tab)`]);
+      const listHint = lists.length ? null : h('p', { class: 'fb-hint' }, 'Add lists to the lists tab of the site settings sheet (/configs/form-builder) to pick them here.');
+      return h('div', {}, wrap(h('select', {
+        id,
+        'aria-describedby': described,
+        dataset: { col: f.col },
+        onchange: (e) => commitCell(row, f.col, e.target.value),
+      }, opts.map(([v, l]) => h('option', { value: v, selected: v.toLowerCase() === value.toLowerCase() }, l)))), listHint);
     }
     case 'field-picker': {
       // the form's fields (by data name) this button sends
