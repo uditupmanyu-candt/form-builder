@@ -110,9 +110,19 @@ async function echo(req, res, search) {
   res.end(JSON.stringify({ ok: true }));
 }
 
-export function start(port = 0) {
+/**
+ * @param {number} port  0 = any free port
+ * @param {object} [o]
+ * @param {{ [pathname]: (req, res, search) => Promise<void> }} [o.routes]  extra handlers (a
+ *        test's stand-in services, e.g. the submit service)
+ */
+export function start(port = 0, { routes = {} } = {}) {
   const server = createServer(async (req, res) => {
     const { pathname, search } = new URL(req.url, 'http://localhost');
+    if (routes[pathname]) {
+      await routes[pathname](req, res, search);
+      return;
+    }
     if (pathname === '/api/options') {
       await api(req, res, search);
       return;

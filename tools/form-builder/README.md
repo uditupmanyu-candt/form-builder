@@ -73,6 +73,7 @@ Document Authoring.
 | `default-country` | `US` / `CA` / `GB` / `IN` / `INTL` | How `phone` fields are checked when their **Country** is blank (blank = `US`). Read by the form block on the site too |
 | `dob-min-age` | `18` | **Min Age** of a new **Date of birth** field (+ Add → Default fields). Blank = 18 |
 | `turnstile-site-key`, `recaptcha-site-key` | `0x4AAAA…` | The **public** site key of the robot check (Cloudflare Turnstile / Google reCAPTCHA v2). The secret key never goes here: it belongs on the server that receives the forms |
+| `submit-service` | `https://….adobeioruntime.net/api/v1/web/form-builder/submit` | The submit service a form's **Also send to** uses (email, sheet row, webhook): https only. A form's own `Submit Service` wins. See `services/submit-service/README.md` |
 
 ### `lists` tab (optional: registered option lists)
 
@@ -379,6 +380,49 @@ reCAPTCHA v2).
 
 Button actions use the same headers and body format. The sign-in token is only ever added by the
 block (`Authorization: Bearer …`), never from a sheet.
+
+## Also send to: email, a sheet, a webhook (the submit service)
+
+A form can also (or only) send its answers by **email** (with a PDF of the answers), add a
+**row to a sheet** in the site's own content, and call a **webhook**. That is done by the submit
+service (`services/submit-service`, an Adobe App Builder action): the browser can't send email
+or write to the site, and must never hold the keys to do it.
+
+| Column (form row) | Builder setting (Also send to) | Meaning |
+|---|---|---|
+| `Email To` | Email the answers to | comma-separated addresses (the team). Only domains the service allows (`EMAIL_TO_DOMAINS`) get it |
+| `Email Subject` | Email subject | may name fields in braces: `Contact from {name}`. Blank = `New submission: <form title>` |
+| `Email Reply-To Field` | Replies go to | the field whose address replies go to (e.g. `email`) |
+| `Email Copy To Field` | Send the visitor a copy at | also send the visitor a copy, to the address in this field. **Only on a form with a robot check** (so nobody can use the service to send mail to any address) |
+| `Attach PDF` | Attach a PDF of the answers | `true`: the email(s) carry a PDF of the answers |
+| `Sheet` | Add a row to the sheet | a sheet path in the site, e.g. `/forms/submissions/contact` (created on the first submission). Columns: Submitted At, Reference, Page, then one per answer; files as their names |
+| `Webhook` | Forward to a webhook | an `https://` address on a host the service allows (`WEBHOOK_HOSTS`); the JSON is signed (`X-Form-Signature: sha256=…`) |
+| `Submit Service` | Submit service address | the service's address; blank = the site setting `submit-service` |
+
+How it works:
+- **Any of `Email To`, `Sheet` or `Webhook`** makes the form use the service. A form with a
+  `Data Submission Endpoint` saves to its API first, then the service (a failed save sends no
+  email). Without an endpoint the service is the save.
+- The service reads **what to do from the published form** (`<form>.json` on the site's .live
+  host), never from the request: a visitor can't add recipients, sheets or webhooks. It re-checks
+  every answer with the form's own rules (the same code as the block: `checks.js`, `conditions.js`,
+  sub-forms included).
+- With a **robot check**, its token goes to the service, which verifies it with the secret key
+  (a token is good once, so the API doesn't get it).
+- Files go to the service with the answers: **at most 1 MB per form in all** (Adobe I/O Runtime's
+  limit). The builder warns when the file uploads' Max Size (× Max Files) add up to more.
+- What the visitor sees (messages tab keys): `service-invalid` (the service refused an answer),
+  `service-too-large`, `service-partial` (received, but e.g. the email couldn't be sent: the save
+  counts as done, with a reference), `service-missing` (no service address), `save-failed`.
+- **Nothing is sent from the builder preview or while previewing as a persona**
+  (`service-preview` is added to the status).
+- A button with its own action (Action API) doesn't use the service; only the form's save does.
+- The service doesn't check sign-in: a "signed-in only" form that also sends email should still
+  have a robot check if it matters who sends it.
+
+The builder checks: no service address, an address that isn't https, a bad email address, a copy
+without a robot check, a sheet that isn't a site path, a webhook that isn't https, files over 1 MB,
+and (as for every public form) a public form without a robot check.
 
 ## More field types
 

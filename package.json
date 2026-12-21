@@ -10,6 +10,8 @@
     "test:browser": "node test/default-fields.browser.mjs && node test/sources.browser.mjs && node test/submit.browser.mjs",
     "test:sources": "node test/sources.browser.mjs",
     "test:submit": "node test/submit.browser.mjs",
+    "test:service": "npm test --prefix services/submit-service",
+    "test:service-e2e": "node --no-warnings test/service.browser.mjs",
     "serve": "node test/serve.mjs",
     "lint:css": "stylelint \"blocks/**/*.css\" \"tools/**/*.css\"",
     "lint": "npm run lint:js && npm run lint:css",

@@ -131,37 +131,8 @@ export async function fetchJson(url, options) {
   }
 }
 
-/**
- * An author's Pattern cell → a RegExp that must match the WHOLE value, or null.
- * Accepts a bare expression (`[A-Z]{2}\d{4}`) or `/expression/i` (only the `i` flag). Built
- * with the RegExp constructor (no eval), Unicode mode first. An expression that can't be read
- * returns null and calls onProblem(reason): the field then skips its Pattern check.
- */
-export function compilePattern(cell, onProblem = () => {}) {
-  const raw = String(cell ?? '').trim();
-  if (!raw) return null;
-  const slashed = raw.match(/^\/(.+)\/([a-z]*)$/s);
-  const body = slashed ? slashed[1] : raw;
-  const flags = slashed ? slashed[2] : '';
-  if (/[^i]/.test(flags)) {
-    onProblem(`only the "i" flag is allowed, not "${flags}"`);
-    return null;
-  }
-  const anchored = `^(?:${body.replace(/^\^/, '').replace(/(?<!\\)\$$/, '')})$`;
-  let re = null;
-  let reason = '';
-  ['u', ''].some((extra) => {
-    try {
-      re = new RegExp(anchored, `${flags}${extra}`);
-      return true;
-    } catch (e) {
-      reason = e.message;
-      return false;
-    }
-  });
-  if (!re) onProblem(reason);
-  return re;
-}
+/** An author's Pattern cell → a whole-value RegExp, or null (see checks.js). */
+export { compilePattern } from './checks.js';
 
 /** Rows of one tab of a multi-sheet workbook (accepts `form-text` or `form text`). */
 export function sheetRows(json, name) {

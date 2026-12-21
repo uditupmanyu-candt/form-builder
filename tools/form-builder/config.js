@@ -23,7 +23,9 @@
  *             default-country (phone checks: US, CA, GB, IN or INTL; blank = US),
  *             dob-min-age (Min Age of a new "Date of birth" field; blank = 18),
  *             turnstile-site-key, recaptcha-site-key (the PUBLIC site keys of the robot check;
- *             the secret keys belong on the server that receives the forms)
+ *             the secret keys belong on the server that receives the forms),
+ *             submit-service (the address of the submit service a form's "Also send to"
+ *             uses: Email To, Sheet, Webhook; see services/submit-service)
  *   lists     ID | Label | Source (sheet | api) | URL | Items Path | Label Path | Value Path |
  *             Owner
  *             registered option lists: a dropdown or choice group with Source = list picks one
@@ -50,7 +52,7 @@ export const BUILT_IN_STARTERS = [
 ];
 
 export const BRAND_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-const SETTING_KEYS = ['default-brand', 'default-folder', 'presets-folder', 'allow-blank', 'profile-endpoint', 'personas-sheet', 'default-country', 'dob-min-age', 'turnstile-site-key', 'recaptcha-site-key'];
+const SETTING_KEYS = ['default-brand', 'default-folder', 'presets-folder', 'allow-blank', 'profile-endpoint', 'personas-sheet', 'default-country', 'dob-min-age', 'turnstile-site-key', 'recaptcha-site-key', 'submit-service'];
 export const DEFAULT_DOB_MIN_AGE = '18';
 
 const isFolder = (v) => /^\/[^?#\s]*$/.test(v);
@@ -72,7 +74,7 @@ export function defaultConfig() {
     lists: [],
     presets: builtInPresets(),
     settings: {
-      defaultBrand: '', defaultFolder: DEFAULT_FOLDER, presetsFolder: '', allowBlank: true, profileEndpoint: '', defaultCountry: '', dobMinAge: DEFAULT_DOB_MIN_AGE, captchaKeys: {},
+      defaultBrand: '', defaultFolder: DEFAULT_FOLDER, presetsFolder: '', allowBlank: true, profileEndpoint: '', defaultCountry: '', dobMinAge: DEFAULT_DOB_MIN_AGE, captchaKeys: {}, submitService: '',
     },
     warnings: [],
     fromSheet: false,
@@ -159,6 +161,13 @@ export function parseConfig(json) {
   ['turnstile', 'recaptcha'].forEach((id) => {
     if (raw[`${id}-site-key`]) settings.captchaKeys[id] = raw[`${id}-site-key`];
   });
+  if (raw['submit-service']) {
+    try {
+      const url = new URL(raw['submit-service']);
+      if (url.protocol === 'https:') settings.submitService = url.href;
+      else warn('submit-service must be an https:// address.');
+    } catch { warn(`submit-service "${raw['submit-service']}" is not a web address.`); }
+  }
   if (raw['dob-min-age']) {
     if (/^\d{1,3}$/.test(raw['dob-min-age'])) settings.dobMinAge = raw['dob-min-age'];
     else warn(`dob-min-age should be a whole number of years (got "${raw['dob-min-age']}").`);

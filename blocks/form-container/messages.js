@@ -84,6 +84,12 @@ export const DEFAULT_MESSAGES = Object.freeze({
   'sign-in-view': 'Sign in to view and update your details.',
   'sign-in': 'Sign in',
   'load-failed': 'We couldn\'t load your details just now, so some parts of this form may be missing. Please try again later.',
+  /* Also send to (the submit service) */
+  'service-invalid': 'Some answers need attention. Please check them and send again.',
+  'service-too-large': 'The files are too large to send together (at most {max} MB in all).',
+  'service-partial': 'Your answers were received, but not everything could be sent just now. Your reference: {id}.',
+  'service-missing': 'This form can\'t send yet: it has no submit service set up.',
+  'service-preview': ' (the email, sheet row and webhook are only sent from the site)',
 
   /* preview hosts and the Form Builder preview only */
   'preview-sample': 'Preview — sample data. ',

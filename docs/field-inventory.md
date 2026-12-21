@@ -131,7 +131,7 @@ pop-up display with `#link` opening; brands / themes from one org sheet.
 | **Checkbox** (single) | Listed component | `form-consent` (C) | **Built (C)** (as a consent / agreement box) | Keep |
 | **Switch** | Boolean ON / OFF: On / Off Display Text, On / Off Data Value | none | **Missing** | **Defer** (single checkbox with a switch style later) |
 | **Terms and Conditions** | Composite: text + consent checkbox ("Show Approval Option") + optional links; "Show as a pop-up" | `form-consent`: terms text (Description) + sentence with links + box (C) | **Built (C)**; no "show as a pop-up" | Pop-up terms: **defer** |
-| **File Attachment** | Maximum file size (MB), Allowed file types, Allow multiple attachments, Drag Drop Text, Required, messages | `form-file`: Accept, Max Size, Multiple, Max Files, multipart (C) | **Built (C)**; no drag-and-drop text | Receiving server: C5 decision. Drag and drop: **defer** |
+| **File Attachment** | Maximum file size (MB), Allowed file types, Allow multiple attachments, Drag Drop Text, Required, messages | `form-file`: Accept, Max Size, Multiple, Max Files, multipart (C) | **Built (C)**; no drag-and-drop text | Receiving server: your API, or the submit service (C5, 1 MB in all). Drag and drop: **defer** |
 | **Text** (static text) | Listed component | Section **Description** (markdown: paragraphs, links, bold) | **Partial**: no standalone text item between fields | **Defer** (a Description on a section covers it) |
 | **Image** | Listed component | none | **Missing** | **Skip** (page content handles images) |
 | **Form Title** | Listed component | Form row **Title** + Title Level | **Built** | Keep |
@@ -143,7 +143,7 @@ pop-up display with `#link` opening; brands / themes from one org sheet.
 | **Wizard** | Listed component | `Display` = wizard: Progress (counter / dots / bar / counter-dots), Back / Next labels, step errors, result steps, Remember Progress | **Built** | Keep |
 | **Adaptive Form Fragment** | Listed component | `form-include` (whole form or one section) | **Built** | Keep |
 | **Button / Submit Button / Reset Button** | Listed components | `form-button` submit / reset, own actions; GET, headers, JSON / form / multipart (C) | **Built** | Keep |
-| **CAPTCHA (reCAPTCHA)**, **hCaptcha** | Listed components | Captcha: Turnstile or reCAPTCHA v2, token sent for the server to verify (C) | **Built (C)** (client side); hCaptcha not offered | Server verification: C5 decision |
+| **CAPTCHA (reCAPTCHA)**, **hCaptcha** | Listed components | Captcha: Turnstile or reCAPTCHA v2, token sent for the server to verify (C) | **Built (C)**; verified by the submit service (C5) when the form uses it; hCaptcha not offered | Your own API must verify the token itself |
 | **Scribble Signature** | Listed component | none | **Missing** | **Skip** for now (no current use) |
 | **Hidden field** | Not in the 30 Core Components listed; a hidden field elsewhere in AEM Forms: **unverified** | `form-hidden` (C) | **Built (C)** | Keep |
 | **Textarea** | Text Box "Allow Multiple Lines" | `form-text` Format `textarea` + Rows (C) | **Built (C)** | Keep |
@@ -179,5 +179,11 @@ tools/form-builder/README.md, "Option lists" and "Lookup".
 
 Phase C (`feature/fb-phase-c-submit`): public forms (Requires Sign-in), a robot check
 (Turnstile / reCAPTCHA), real GET, Request Headers (non-secret only), JSON / form / multipart
-bodies, and the long text, hidden, consent and file upload fields. The submit service (email,
-PDF, sheet, webhook on the server) waits for a decision: docs/submit-service-proposal.md.
+bodies, and the long text, hidden, consent and file upload fields.
+
+C5 (`feature/fb-phase-c5-service`): **Also send to**, like AEM Forms' submit actions (Send
+Email, Submit to spreadsheet, Submit to REST endpoint): email with an optional PDF of the
+answers and a copy to the visitor, a row in a sheet of the site, and a signed webhook, done by
+the submit service (`services/submit-service`, Adobe App Builder) that reads its actions from
+the published form and re-checks every answer with the block's own rules. Details:
+tools/form-builder/README.md, "Also send to", and services/submit-service/README.md.

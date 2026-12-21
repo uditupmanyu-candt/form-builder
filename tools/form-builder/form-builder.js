@@ -477,11 +477,32 @@ function sendProblems() {
       add(`The robot check needs ${captcha}-site-key in the site settings: until then the form can't be sent.`);
     }
     const anyone = /^(false|no|0|off)$/i.test(text(row['Requires Sign-in']));
-    if (anyone && !captcha && text(row['Data Submission Endpoint'])) {
+    const service = ['Email To', 'Sheet', 'Webhook'].some((c) => text(row[c]));
+    if (anyone && !captcha && (text(row['Data Submission Endpoint']) || service)) {
       add('Anyone can send this form: add a robot check (Captcha) so it can\'t be flooded with spam.');
     }
-    const hasFile = descendants(form).some((n) => n.kind === 'form-file');
-    if (hasFile && /^get$/i.test(text(row['Submit HTTP method']))) add('Files can\'t be sent with GET: use POST or PUT.', 'error');
+    const files = descendants(form).filter((n) => n.kind === 'form-file' && n.row);
+    if (files.length && /^get$/i.test(text(row['Submit HTTP method']))) add('Files can\'t be sent with GET: use POST or PUT.', 'error');
+
+    /* Also send to (the submit service) */
+    if (!service) return;
+    const address = text(row['Submit Service']) || state.config.settings.submitService;
+    if (!address && state.config.fromSheet) add('"Also send to" needs the submit service: set submit-service in the site settings (or the address here). Until then the form can\'t be sent.', 'error');
+    else if (text(row['Submit Service']) && !/^https:\/\/[^\s/]+/i.test(text(row['Submit Service']))) add('The submit service address must start with https://.', 'error');
+    const badEmails = text(row['Email To']).split(/[\s,;]+/).filter(Boolean)
+      .filter((a) => !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(a));
+    if (badEmails.length) add(`Not an email address: ${badEmails.join(', ')}.`, 'error');
+    if (text(row['Email Copy To Field']) && !captcha) add('A copy to the visitor is only sent on a form with a robot check (Captcha).');
+    if (text(row.Sheet) && !/^\/[a-z0-9][a-z0-9/_-]*$/i.test(text(row.Sheet))) add('The sheet must be a path in this site, like /forms/submissions/contact (no .json).', 'error');
+    if (text(row.Webhook) && !/^https:\/\/[^\s/]+/i.test(text(row.Webhook))) add('The webhook must be an https:// address.', 'error');
+    // I/O Runtime: 1 MB per request, files included
+    const several = (n) => /^(true|yes|x|1)$/i.test(text(n.row.Multiple));
+    const totalMb = files.reduce((sum, n) => {
+      const each = Number(text(n.row['Max Size'])) || Infinity; // blank = no limit
+      const count = several(n) ? Math.max(1, Number.parseInt(text(n.row['Max Files']), 10) || 1) : 1;
+      return sum + each * count;
+    }, 0);
+    if (totalMb > 1) add('The submit service takes at most 1 MB per form, files included: set each file upload\'s Max Size (and Max Files) so they add up to 1 MB or less.');
   });
   return problems;
 }
@@ -1844,6 +1865,20 @@ function control(row, f, node) {
       });
       [...chosen].filter((n) => !names.includes(n)).forEach((n) => box.append(h('p', { class: 'fb-problem fb-problem-warn' }, `"${n}" is not a field in this form.`)));
       return box;
+    }
+    case 'field-select': {
+      // one of the form's fields (by data name), e.g. the email field replies go to
+      const fields = descendants(formNodeOf(node))
+        .filter((n) => n.type === 'field' && dataName(n) && (!f.kinds || f.kinds.includes(n.kind)));
+      const opts = [['', f.none || 'None'], ...[...new Set(fields.map(dataName))]
+        .map((n) => [n, `${labelOf(fields.find((x) => dataName(x) === n))} (${n})`])];
+      if (value && !opts.some(([v]) => v === value)) opts.push([value, `${value} (not a field in this form)`]);
+      return wrap(h('select', {
+        id,
+        'aria-describedby': described,
+        dataset: { col: f.col },
+        onchange: (e) => { commitCell(row, f.col, e.target.value); refreshSettings(id); },
+      }, opts.map(([v, l]) => h('option', { value: v, selected: v === value }, l))));
     }
     case 'validator': {
       const opts = [['', 'None'], ...state.brand.validators.map((v) => [v, v])];

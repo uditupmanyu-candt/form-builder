@@ -1,6 +1,11 @@
 # Submit Service: proposal (for decision)
 
-**Status:** proposal only. Nothing is built server-side. Phase C stops here for a decision.
+**Status:** decided: **option A (Adobe App Builder)**. Built on `feature/fb-phase-c5-service`
+(C5): the service in `services/submit-service/` (this repo, a folder of its own), the block's
+**Also send to** (`blocks/form-container/submit-service.js`) and the builder settings. Email is
+plug and play (Microsoft Graph, SendGrid, SMTP, or log for tests), the sheet is the site's own
+(AEM source API), the PDF is made inside the action (pdf-lib). How to configure and deploy it:
+`services/submit-service/README.md`. The proposal below is kept as written.
 
 ## What we need
 
@@ -61,9 +66,11 @@ Otherwise anyone could edit the page and use the service to send email anywhere,
 sheet. The builder writes the actions into the form sheet (new columns, e.g. `Also Send To`,
 `Email To`, `Sheet`, `Webhook`), and the server allow-lists sites and forms.
 
-## Next step after the decision
+## Next step after the decision (done in C5)
 
-1. Agree the option (and, for B, run a one-form pilot first).
-2. Phase C5 client part: a `Submit Service` setting (site settings, overridable per form), the
-   builder's **Also send to** list, and the contract above. Small, and not started.
-3. Server part, in its own repo, with its own review.
+1. Option A agreed.
+2. Client part: `Submit Service` (site setting `submit-service`, overridable per form), the
+   builder's **Also send to** group, and the contract above (plus `formId`; files as
+   multipart parts next to a `submission` JSON part).
+3. Server part: `services/submit-service/` in this repo (by your choice), reviewed with the
+   rest of C5. Not deployed: deploying needs an Adobe Developer Console project (see its README).

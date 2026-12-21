@@ -15,20 +15,9 @@
 import {
   fieldFrame, isTrue, loadComponentCSS, makeCondition, text, uniqueId,
 } from '../form-utils.js';
-import { msg } from '../messages.js';
+import { accepts, fileProblem } from '../checks.js';
 
-/** Does a file match an Accept list (`.pdf`, `image/*`, `application/pdf`)? */
-export function accepts(file, accept) {
-  const rules = String(accept || '').split(',').map((a) => a.trim().toLowerCase()).filter(Boolean);
-  if (!rules.length) return true;
-  const fileName = String(file.name || '').toLowerCase();
-  const type = String(file.type || '').toLowerCase();
-  return rules.some((r) => {
-    if (r.startsWith('.')) return fileName.endsWith(r);
-    if (r.endsWith('/*')) return type.startsWith(r.slice(0, -1));
-    return type === r;
-  });
-}
+export { accepts }; // (tests and older imports)
 
 export default async function create(row) {
   loadComponentCSS('form-file');
@@ -37,8 +26,6 @@ export default async function create(row) {
   const required = isTrue(row.Required);
   const multiple = isTrue(row.Multiple);
   const accept = text(row.Accept);
-  const maxMb = Number(text(row['Max Size'])) || 0;
-  const maxFiles = multiple ? Math.max(1, Number.parseInt(text(row['Max Files']), 10) || 0) : 1;
 
   const el = document.createElement('div');
   el.className = 'fc-item fc-file';
@@ -95,14 +82,8 @@ export default async function create(row) {
     },
     message() {
       if (this.readonly || el.hidden) return '';
-      const list = files();
-      if (!list.length) return required ? (text(row['Required Message']) || msg('file-required')) : '';
-      if (multiple && maxFiles > 1 && list.length > maxFiles) return msg('file-too-many', { max: maxFiles });
-      const wrongType = list.find((f) => !accepts(f, accept));
-      if (wrongType) return msg('file-type', { name: wrongType.name, accept });
-      const big = maxMb && list.find((f) => f.size > maxMb * 1024 * 1024);
-      if (big) return msg('file-too-big', { name: big.name, max: maxMb });
-      return '';
+      // the shared checks (checks.js): the submit service applies the same ones
+      return fileProblem(files(), row, { required });
     },
     validate() {
       const problem = this.message();

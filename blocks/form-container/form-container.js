@@ -12,6 +12,9 @@
  *     Properties ......... Get data from (api | none), Populate HTTP method (GET | POST),
  *                          Data Pre-population Endpoint, Submit HTTP method (POST | PUT | PATCH),
  *                          Data Submission Endpoint
+ *     Also send to ....... Email To, Email Subject, Email Reply-To Field, Email Copy To Field,
+ *                          Attach PDF, Sheet, Webhook, Submit Service (the submit service:
+ *                          submit-service.js and services/submit-service)
  *     Post Submission .... Redirect URL, Refresh Page After Submit, Clear Form After Submit
  *     Submission Payload . Post Body Map, Submit Data Path, Submit Data Name,
  *                          Additional Payload Mapping, Init Array Elements, Submit Pristine Form
@@ -72,6 +75,9 @@ import { fetchSheetAll } from './options.js';
 import { attachBrandCheck } from './validators.js';
 import { buildRequest, describeFiles, requestSettings } from './submit.js';
 import { PROVIDERS, captchaOf, mountCaptcha } from './captcha.js';
+import {
+  SERVICE_MAX_BYTES, fileBytes, formPathOf, serviceFor, serviceOutcome, serviceRequest,
+} from './submit-service.js';
 
 const COMPONENTS = ['form-text', 'form-dropdown', 'form-options', 'form-date', 'form-lookup',
   'form-consent', 'form-file', 'form-hidden', 'form-button'];
@@ -754,13 +760,17 @@ export default async function decorate(block) {
     });
 
     /* robot check (Captcha on the form row): before the first button */
+    // the builder preview (and a test persona): nothing real is sent from there
+    const inPreview = !!persona || window.location.pathname.startsWith('/tools/form-builder');
     const captchaId = captchaOf(row);
     const captcha = captchaId ? mountCaptcha({
       provider: captchaId,
       siteKey: siteSettings()[PROVIDERS[captchaId].keySetting],
-      // the builder preview (and a test persona) shows a placeholder: nothing is sent there
-      preview: !!persona || window.location.pathname.startsWith('/tools/form-builder'),
+      preview: inPreview, // a placeholder
     }) : null;
+    /* Also send to (Email To, Sheet, Webhook): the submit service; it checks the robot token */
+    const service = serviceFor(row, siteSettings());
+    const usesService = !!(service.url || service.problem);
     if (captcha) {
       const first = buttons.find((b) => !b.el.hidden) || buttons[0];
       if (first) first.el.before(captcha.el);
@@ -925,17 +935,18 @@ export default async function decorate(block) {
         }
         window.location.href = nextPage;
       };
-      if (nextPage && !submitEndpoint) { // a chain step without saving: just continue
+      if (nextPage && !submitEndpoint && !usesService) { // a chain step without saving
         continueToNext();
         return;
       }
-      if (!submitEndpoint && wizards.some((w) => w.info().hasResult)) {
+      if (!submitEndpoint && !usesService && wizards.some((w) => w.info().hasResult)) {
         // nothing is sent: a wizard still ends on its closing screen (quizzes, demos)
         wizards.forEach((w) => w.done());
         return;
       }
       const sample = isSampleApi(inherited(top, 'API Base'));
-      if (persona && !sample) { // never send anything while previewing as a test persona
+      // never send anything while previewing as a test persona (the sample API keeps its save)
+      if (persona && (!sample || (!submitEndpoint && usesService))) {
         button?.setStatus(msg('preview-not-sent', { name: persona.label }));
         return;
       }
@@ -943,7 +954,7 @@ export default async function decorate(block) {
         button?.setStatus(inherited(top, 'Sign-in Message') || msg('sign-in-save'));
         return;
       }
-      if (!submitEndpoint) return;
+      if (!submitEndpoint && !usesService) return;
 
       // visitor values are never sent, whatever the sheet says
       const sendable = own.filter((c) => c.name && !isVisitorName(c.name)
@@ -969,19 +980,57 @@ export default async function decorate(block) {
       const changed = callHook(brand, 'beforeSubmit', clone(payload), hookCtx);
       if (changed && typeof changed === 'object') payload = changed;
       if (payload && typeof payload === 'object') delete payload.visitor; // never sent
+      // the service gets the form's own answers (not loaded data or payload mapping)
+      const answersOnly = {};
+      if (usesService) sendable.forEach((c) => setPath(answersOnly, c.name, c.getValue()));
+      const toService = service.url && !inPreview;
+      if (usesService && !inPreview && !service.url) {
+        button?.setStatus(msg('service-missing'), true);
+        return;
+      }
+      if (toService && fileBytes(answersOnly) > SERVICE_MAX_BYTES) {
+        button?.setStatus(msg('service-too-large', { max: SERVICE_MAX_BYTES / 1048576 }), true);
+        return;
+      }
       if (captchaStops(button)) return;
-      withCaptcha(payload);
+      // a robot-check token is good once: with the service, the service checks it
+      const captchaToken = captcha?.required ? captcha.token() : '';
+      if (!usesService) withCaptcha(payload);
 
       buttons.forEach((b) => { b.button.disabled = true; });
       try {
         // the sample API keeps the save in this browser; the real API gets the request
-        const r = sample
-          ? sampleSave(inherited(top, 'API Base'), submitEndpoint, saveAs(), describeFiles(payload))
-          : await send(
-            `${inherited(top, 'API Base')}${submitEndpoint}`,
-            text(row['Submit HTTP method']).toUpperCase() || 'POST',
-            payload,
-          );
+        let r = { ok: true, status: 200, json: null };
+        if (submitEndpoint) {
+          r = sample
+            ? sampleSave(inherited(top, 'API Base'), submitEndpoint, saveAs(), describeFiles(payload))
+            : await send(
+              `${inherited(top, 'API Base')}${submitEndpoint}`,
+              text(row['Submit HTTP method']).toUpperCase() || 'POST',
+              payload,
+            );
+        }
+        // then Also send to (after the API saved: a failed save sends no email)
+        let note = usesService && inPreview ? msg('service-preview') : '';
+        if (r.ok && toService) {
+          const req = serviceRequest(service.url, {
+            form: formPathOf(source),
+            formId: top.id,
+            page: window.location.href.split('#')[0],
+            data: answersOnly,
+            captchaToken,
+          });
+          const got = await request(req.url, req.init);
+          captcha?.reset();
+          const out = serviceOutcome(got);
+          if (!out.ok) {
+            if (out.captcha) captcha?.showProblem(msg('captcha-required'));
+            const bad = out.fields && components.find((c) => out.fields.includes(c.name));
+            bad?.controls[0]?.focus();
+            throw new Error(out.key === 'save-failed' ? '' : msg(out.key, out.vars));
+          }
+          if (out.key) note = ` ${msg(out.key, out.vars)}`;
+        }
         if (r.status === 401) {
           signedIn = false;
           throw new Error(inherited(top, 'Sign-in Message') || msg('sign-in-save'));
@@ -994,7 +1043,7 @@ export default async function decorate(block) {
         initial = new Map(components.map((c) => [c, snapshot(c)]));
         wizards.forEach((w) => w.done());
         dirty = false;
-        button?.setStatus(`${button.successTitle || msg('saved')}${sample ? msg('sample-kept') : ''}`);
+        button?.setStatus(`${button.successTitle || msg('saved')}${sample ? msg('sample-kept') : ''}${note}`);
         // what it sent (never shown for a real API)
         if (sample) button?.showSent?.(describeFiles(payload));
         if (nextPage) continueToNext();

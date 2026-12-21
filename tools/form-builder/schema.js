@@ -97,7 +97,7 @@ export const TYPES = {
   'form-container': {
     label: 'Section',
     labelCol: 'Title',
-    columns: ['ID', 'Parent', 'Title', 'Title Level', 'Description', 'Conditions', 'Logical Operator', 'When hidden for visitor', 'Get data from', 'Populate HTTP method', 'Data Pre-population Endpoint', 'Submit HTTP method', 'Data Submission Endpoint', 'Body Format', 'Request Headers', 'Requires Sign-in', 'Captcha', 'Captcha Field', 'Redirect URL', 'Refresh Page After Submit', 'Clear Form After Submit', 'Post Body Map', 'Submit Data Path', 'Submit Data Name', 'Send back', 'Next Form Page', 'Carry Answers', 'Additional Payload Mapping', 'Init Array Elements', 'Submit Pristine Form', 'Error Map', 'Default Error Message', 'Prepopulated Map', 'API Base', 'Auth Token Key', 'Sign-in Message', 'Sign-in URL', 'Preview Data', 'Aria Label', 'Brand', 'Theme', 'Open As', 'Popup Button Label', 'Popup Link', 'Open Automatically', 'Display', 'Progress', 'Step Label', 'Back Label', 'Next Label', 'Step Error Message', 'Hide Next Until Answered', 'Remember Progress', 'Step Type', 'Desktop Grid Columns', 'Tablet Grid Columns', 'Mobile Grid Columns'],
+    columns: ['ID', 'Parent', 'Title', 'Title Level', 'Description', 'Conditions', 'Logical Operator', 'When hidden for visitor', 'Get data from', 'Populate HTTP method', 'Data Pre-population Endpoint', 'Submit HTTP method', 'Data Submission Endpoint', 'Body Format', 'Request Headers', 'Requires Sign-in', 'Captcha', 'Captcha Field', 'Email To', 'Email Subject', 'Email Reply-To Field', 'Email Copy To Field', 'Attach PDF', 'Sheet', 'Webhook', 'Submit Service', 'Redirect URL', 'Refresh Page After Submit', 'Clear Form After Submit', 'Post Body Map', 'Submit Data Path', 'Submit Data Name', 'Send back', 'Next Form Page', 'Carry Answers', 'Additional Payload Mapping', 'Init Array Elements', 'Submit Pristine Form', 'Error Map', 'Default Error Message', 'Prepopulated Map', 'API Base', 'Auth Token Key', 'Sign-in Message', 'Sign-in URL', 'Preview Data', 'Aria Label', 'Brand', 'Theme', 'Open As', 'Popup Button Label', 'Popup Link', 'Open Automatically', 'Display', 'Progress', 'Step Label', 'Back Label', 'Next Label', 'Step Error Message', 'Hide Next Until Answered', 'Remember Progress', 'Step Type', 'Desktop Grid Columns', 'Tablet Grid Columns', 'Mobile Grid Columns'],
     groups: [
       {
         title: 'Basics',
@@ -236,6 +236,39 @@ export const TYPES = {
           { col: 'Submit Data Name', label: 'Wrap the data in', input: 'text' },
           {
             col: 'Additional Payload Mapping', label: 'Extra values to send', input: 'textarea', hint: 'One `key = value` per line.',
+          },
+        ],
+      },
+      {
+        // the submit service (services/submit-service): what it does is read from these
+        // columns on the PUBLISHED form, never from the visitor's request
+        title: 'Also send to',
+        formOnly: true,
+        open: false,
+        fields: [
+          {
+            col: 'Email To', label: 'Email the answers to', input: 'text', placeholder: 'team@example.com', hint: 'Comma-separated. Only addresses in the domains the service allows get the email.',
+          },
+          {
+            col: 'Email Subject', label: 'Email subject', input: 'text', placeholder: 'Contact from {name}', hint: 'May name fields in braces.', when: (r) => !!String(r['Email To'] ?? '').trim(),
+          },
+          {
+            col: 'Email Reply-To Field', label: 'Replies go to', input: 'field-select', kinds: ['form-text', 'form-hidden'], none: 'The sender', when: (r) => !!String(r['Email To'] ?? '').trim(),
+          },
+          {
+            col: 'Email Copy To Field', label: 'Send the visitor a copy at', input: 'field-select', kinds: ['form-text', 'form-hidden'], none: 'No copy', hint: 'Only on a form with a robot check.', when: (r) => !!String(r['Email To'] ?? '').trim(),
+          },
+          {
+            col: 'Attach PDF', label: 'Attach a PDF of the answers', input: 'toggle', when: (r) => !!String(r['Email To'] ?? '').trim(),
+          },
+          {
+            col: 'Sheet', label: 'Add a row to the sheet', input: 'text', placeholder: '/forms/submissions/contact', hint: 'A sheet in this site\'s content (created on the first submission).',
+          },
+          {
+            col: 'Webhook', label: 'Forward to a webhook', input: 'text', placeholder: 'https://hooks.example.com/forms', hint: 'https only, and only hosts the service allows. Calls are signed (X-Form-Signature).',
+          },
+          {
+            col: 'Submit Service', label: 'Submit service address', input: 'text', placeholder: 'Blank = the site setting submit-service', when: (r) => ['Email To', 'Sheet', 'Webhook'].some((c) => String(r[c] ?? '').trim()),
           },
         ],
       },

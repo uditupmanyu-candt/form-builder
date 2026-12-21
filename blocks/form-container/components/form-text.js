@@ -22,38 +22,10 @@
  *   tel    any format: + and 10 or more digits, spaces, ( ) . - (unchanged)
  */
 import {
-  compilePattern, fieldFrame, isTrue, loadComponentCSS, makeCondition, text, uniqueId,
+  fieldFrame, isTrue, loadComponentCSS, makeCondition, text, uniqueId,
 } from '../form-utils.js';
-import { msg } from '../messages.js';
-import { isValidPhone, phoneCountry } from '../phone.js';
+import { compilePattern, constraintOf, textProblem } from '../checks.js';
 import { siteSettings } from '../site-config.js';
-
-// `test(value, row)` replaces `re` where the check needs more than one regex
-const CONSTRAINTS = {
-  name: { type: 'text', re: /^(?=.*\p{L})[\p{L}\p{M} '’-]+$/u, message: 'name' },
-  email: { type: 'email', re: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, message: 'email' },
-  tel: { type: 'tel', re: /^\+?[\d\s().-]{10,}$/, message: 'tel' },
-  phone: {
-    type: 'tel',
-    test: (v, row) => isValidPhone(v, phoneCountry(row.Country, siteSettings()['default-country'])),
-    message: 'phone',
-  },
-  zipcodeus: { type: 'text', re: /^\d{5}(-\d{4})?$/, message: 'zip' },
-  number: { type: 'number', re: /^-?\d+(\.\d+)?$/, message: 'number' },
-  url: { type: 'url', re: /^https?:\/\/\S+$/i, message: 'url' },
-  password: { type: 'password' },
-  text: { type: 'text' },
-  // long text: a <textarea>, with every check a text field has
-  textarea: { type: 'textarea' },
-};
-// a Pattern is only tried on values up to this length (longer = fails), so an author's
-// expression can't hang the page on a pasted wall of text
-const PATTERN_MAX_LENGTH = 1000;
-
-function formatOk(constraint, value, row) {
-  if (constraint.test) return constraint.test(value, row);
-  return !constraint.re || constraint.re.test(value);
-}
 
 function transform(value, row) {
   let v = value;
@@ -69,8 +41,7 @@ function transform(value, row) {
 export default async function create(row) {
   loadComponentCSS('form-text');
   const name = text(row.Name);
-  const key = text(row.Constraint).replace(/[\s_-]+/g, '').toLowerCase() || 'text';
-  const constraint = CONSTRAINTS[key] || CONSTRAINTS.text;
+  const constraint = constraintOf(row);
   const id = text(row.ID) ? `fc-${text(row.ID)}` : uniqueId(name);
   const required = isTrue(row.Required) && !isTrue(row['Make read only']);
   // an expression that can't be read is ignored (Form Builder flags it), never a crash
@@ -138,31 +109,10 @@ export default async function create(row) {
     },
     message() {
       if (this.readonly || el.hidden) return '';
-      const v = input.value;
-      if (!v.trim()) return required ? (text(row['Required Message']) || msg('required')) : '';
-      if (!formatOk(constraint, v.trim(), row)) {
-        return text(row['Constraint Message']) || msg(constraint.message);
-      }
-      if (pattern && (v.length > PATTERN_MAX_LENGTH || !pattern.test(v.trim()))) {
-        return text(row['Pattern Message']) || msg('pattern');
-      }
-      const min = Number(text(row['Min chars']) || 0);
-      const max = Number(text(row['Max chars']) || 0);
-      if (min && v.length < min) return text(row['Min chars message']) || msg('min-chars', { min });
-      if (max && v.length > max) return text(row['Max chars message']) || msg('max-chars', { max });
-      if (constraint.type === 'number') {
-        const n = Number(v);
-        const low = text(row['Min Value']);
-        const high = text(row['Max Value']);
-        // own message, else Constraint Message (how it worked before), else the default
-        if (low && n < Number(low)) {
-          return text(row['Min Value Message']) || text(row['Constraint Message']) || msg('min-value', { min: low });
-        }
-        if (high && n > Number(high)) {
-          return text(row['Max Value Message']) || text(row['Constraint Message']) || msg('max-value', { max: high });
-        }
-      }
-      return '';
+      // the shared checks (checks.js): the submit service applies the same ones
+      return textProblem(input.value, row, {
+        required, pattern, defaultCountry: siteSettings()['default-country'],
+      });
     },
     validate() {
       const problem = this.message();

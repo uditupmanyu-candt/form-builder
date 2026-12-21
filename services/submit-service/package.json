@@ -1,0 +1,19 @@
+{
+  "name": "@uditupmanyu-candt/form-submit-service",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Form Builder submit service: an Adobe App Builder web action that re-checks a form submission and sends it by email (with a PDF), to a site sheet and to a webhook",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "pdf-lib": "1.17.1"
+  },
+  "optionalDependencies": {
+    "nodemailer": "6.10.1"
+  }
+}
