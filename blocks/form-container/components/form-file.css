@@ -1,0 +1,17 @@
+/* form file — the native file picker, styled like the other fields */
+.form-container .fc-file input[type='file'] {
+  min-height: auto;
+  padding: var(--gap-sm);
+  cursor: pointer;
+}
+
+.form-container .fc-file input[type='file']::file-selector-button {
+  margin-inline-end: var(--gap-sm);
+  padding: var(--gap-xs) var(--gap-md);
+  font: inherit;
+  color: var(--fc-on-accent);
+  background: var(--fc-accent);
+  border: 0;
+  border-radius: var(--fc-radius);
+  cursor: pointer;
+}

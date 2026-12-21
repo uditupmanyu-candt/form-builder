@@ -65,11 +65,65 @@ async function api(req, res, search) {
   res.end(JSON.stringify({ received: { method: req.method, params }, results: { items } }));
 }
 
+/**
+ * /api/echo records what a form sent (method, query, the headers that matter, the body:
+ * JSON, form-urlencoded or multipart with its files); /api/last returns that record.
+ */
+let last = null;
+async function echo(req, res, search) {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const raw = Buffer.concat(chunks);
+  const type = req.headers['content-type'] || '';
+  // a key sent more than once (a checkbox group in a GET) is kept as a list
+  const query = {};
+  new URLSearchParams(search).forEach((v, k) => {
+    if (!(k in query)) query[k] = v;
+    else query[k] = [].concat(query[k], v);
+  });
+  const record = {
+    method: req.method,
+    query,
+    headers: Object.fromEntries(Object.entries(req.headers)
+      .filter(([k]) => k === 'authorization' || k.startsWith('x-'))),
+    contentType: type.split(';')[0],
+    body: null,
+    files: [],
+  };
+  if (raw.length && type.startsWith('application/json')) record.body = JSON.parse(raw.toString());
+  else if (raw.length && type.startsWith('application/x-www-form-urlencoded')) {
+    record.body = Object.fromEntries(new URLSearchParams(raw.toString()));
+  } else if (raw.length && type.startsWith('multipart/form-data')) {
+    const form = await new Request('http://x', { method: 'POST', headers: { 'content-type': type }, body: raw }).formData();
+    record.body = {};
+    form.forEach((v, k) => {
+      if (typeof v === 'string') record.body[k] = v;
+      else {
+        record.files.push({
+          field: k, name: v.name, size: v.size, type: v.type,
+        });
+      }
+    });
+  }
+  last = record;
+  res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify({ ok: true }));
+}
+
 export function start(port = 0) {
   const server = createServer(async (req, res) => {
     const { pathname, search } = new URL(req.url, 'http://localhost');
     if (pathname === '/api/options') {
       await api(req, res, search);
+      return;
+    }
+    if (pathname === '/api/echo') {
+      await echo(req, res, search);
+      return;
+    }
+    if (pathname === '/api/last') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(last));
       return;
     }
     const file = fileFor(pathname);

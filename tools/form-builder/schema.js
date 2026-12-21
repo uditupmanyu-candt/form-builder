@@ -97,7 +97,7 @@ export const TYPES = {
   'form-container': {
     label: 'Section',
     labelCol: 'Title',
-    columns: ['ID', 'Parent', 'Title', 'Title Level', 'Description', 'Conditions', 'Logical Operator', 'When hidden for visitor', 'Get data from', 'Populate HTTP method', 'Data Pre-population Endpoint', 'Submit HTTP method', 'Data Submission Endpoint', 'Redirect URL', 'Refresh Page After Submit', 'Clear Form After Submit', 'Post Body Map', 'Submit Data Path', 'Submit Data Name', 'Send back', 'Next Form Page', 'Carry Answers', 'Additional Payload Mapping', 'Init Array Elements', 'Submit Pristine Form', 'Error Map', 'Default Error Message', 'Prepopulated Map', 'API Base', 'Auth Token Key', 'Sign-in Message', 'Sign-in URL', 'Preview Data', 'Aria Label', 'Brand', 'Theme', 'Open As', 'Popup Button Label', 'Popup Link', 'Open Automatically', 'Display', 'Progress', 'Step Label', 'Back Label', 'Next Label', 'Step Error Message', 'Hide Next Until Answered', 'Remember Progress', 'Step Type', 'Desktop Grid Columns', 'Tablet Grid Columns', 'Mobile Grid Columns'],
+    columns: ['ID', 'Parent', 'Title', 'Title Level', 'Description', 'Conditions', 'Logical Operator', 'When hidden for visitor', 'Get data from', 'Populate HTTP method', 'Data Pre-population Endpoint', 'Submit HTTP method', 'Data Submission Endpoint', 'Body Format', 'Request Headers', 'Requires Sign-in', 'Captcha', 'Captcha Field', 'Redirect URL', 'Refresh Page After Submit', 'Clear Form After Submit', 'Post Body Map', 'Submit Data Path', 'Submit Data Name', 'Send back', 'Next Form Page', 'Carry Answers', 'Additional Payload Mapping', 'Init Array Elements', 'Submit Pristine Form', 'Error Map', 'Default Error Message', 'Prepopulated Map', 'API Base', 'Auth Token Key', 'Sign-in Message', 'Sign-in URL', 'Preview Data', 'Aria Label', 'Brand', 'Theme', 'Open As', 'Popup Button Label', 'Popup Link', 'Open Automatically', 'Display', 'Progress', 'Step Label', 'Back Label', 'Next Label', 'Step Error Message', 'Hide Next Until Answered', 'Remember Progress', 'Step Type', 'Desktop Grid Columns', 'Tablet Grid Columns', 'Mobile Grid Columns'],
     groups: [
       {
         title: 'Basics',
@@ -205,10 +205,24 @@ export const TYPES = {
         formOnly: true,
         fields: [
           {
-            col: 'Submit HTTP method', label: 'Method', input: 'select', options: [['POST', 'POST'], ['PUT', 'PUT'], ['PATCH', 'PATCH']],
+            col: 'Submit HTTP method', label: 'Method', input: 'select', options: [['POST', 'POST'], ['PUT', 'PUT'], ['PATCH', 'PATCH'], ['GET', 'GET (answers in the address, no body)']],
           },
           {
             col: 'Data Submission Endpoint', label: 'Endpoint', input: 'text', placeholder: '/profile/me/account', hint: 'Blank = the form is never sent.',
+          },
+          {
+            col: 'Body Format',
+            label: 'Send as',
+            input: 'select',
+            options: [['', 'JSON'], ['form', 'Form fields (URL-encoded)'], ['multipart', 'Multipart (form data)']],
+            hint: 'A form with a file upload is always sent as multipart.',
+            when: (r) => !/^get$/i.test(r['Submit HTTP method'] || ''),
+          },
+          {
+            col: 'Request Headers',
+            label: 'Extra headers (one Name: value per line)',
+            input: 'textarea',
+            hint: 'Not for secrets: the page source shows them. Authorization, cookies and names with token, key, secret or auth are refused.',
           },
           { col: 'Submit Pristine Form', label: 'Allow saving without changes', input: 'toggle' },
           {
@@ -253,6 +267,23 @@ export const TYPES = {
             col: 'Error Map', label: 'Messages per error code', input: 'textarea', hint: 'One `code = message` per line.',
           },
           {
+            col: 'Requires Sign-in',
+            label: 'Who can send it',
+            input: 'select',
+            options: [['', 'Signed-in visitors only'], ['false', 'Anyone (no sign-in needed)']],
+            hint: 'Anyone: sent without a sign-in, and no "please sign in" notice. Add a robot check.',
+          },
+          {
+            col: 'Captcha',
+            label: 'Robot check',
+            input: 'select',
+            options: [['', 'None'], ['turnstile', 'Cloudflare Turnstile'], ['recaptcha', 'Google reCAPTCHA']],
+            hint: 'Uses the site key in the site settings (turnstile-site-key / recaptcha-site-key). The server must verify the token.',
+          },
+          {
+            col: 'Captcha Field', label: 'Send the robot check as', input: 'text', placeholder: 'captchaToken', when: (r) => !!(r.Captcha || '').trim(),
+          },
+          {
             col: 'Sign-in Message', label: 'Signed-out message', input: 'textarea', hint: 'Shown at the top, and on the button, when the visitor is not signed in.',
           },
           { col: 'Sign-in URL', label: 'Sign-in page', input: 'text' },
@@ -283,16 +314,16 @@ export const TYPES = {
     labelCol: 'Label',
     nameCol: 'Name',
     typeLabel: (r) => ({
-      name: 'Name', email: 'Email', tel: 'Phone', phone: 'Phone', number: 'Number', zipcodeus: 'ZIP code', url: 'Web address', password: 'Password',
+      name: 'Name', textarea: 'Long text', email: 'Email', tel: 'Phone', phone: 'Phone', number: 'Number', zipcodeus: 'ZIP code', url: 'Web address', password: 'Password',
     }[String(r.Constraint || '').toLowerCase()] || 'Text'),
-    columns: ['ID', 'Constraint', 'Country', 'Label', 'Name', 'Hide Label', 'Transform Input', 'Trim input', 'Help Message', 'Input Placeholder', 'Description', 'Autocomplete', 'Constraint Message', 'Pattern', 'Pattern Message', 'Make read only', 'Lock if API not empty', 'Required', 'Required Message', 'Validator', 'Min chars', 'Max chars', 'Min chars message', 'Max chars message', 'Min Value', 'Max Value', 'Min Value Message', 'Max Value Message', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
+    columns: ['ID', 'Constraint', 'Country', 'Rows', 'Label', 'Name', 'Hide Label', 'Transform Input', 'Trim input', 'Help Message', 'Input Placeholder', 'Description', 'Autocomplete', 'Constraint Message', 'Pattern', 'Pattern Message', 'Make read only', 'Lock if API not empty', 'Required', 'Required Message', 'Validator', 'Min chars', 'Max chars', 'Min chars message', 'Max chars message', 'Min Value', 'Max Value', 'Min Value Message', 'Max Value Message', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
     groups: [
       {
         title: 'Basics',
         fields: [
           { col: 'Label', label: 'Label', input: 'text' },
           {
-            col: 'Constraint', label: 'Format', input: 'select', options: [['text', 'Text'], ['name', 'Name (letters, spaces, - and \')'], ['email', 'Email'], ['phone', 'Phone (checked for its country)'], ['tel', 'Phone (any format)'], ['number', 'Number'], ['zipCodeUS', 'US ZIP code'], ['url', 'Web address'], ['password', 'Password']],
+            col: 'Constraint', label: 'Format', input: 'select', options: [['text', 'Text'], ['textarea', 'Long text (several lines)'], ['name', 'Name (letters, spaces, - and \')'], ['email', 'Email'], ['phone', 'Phone (checked for its country)'], ['tel', 'Phone (any format)'], ['number', 'Number'], ['zipCodeUS', 'US ZIP code'], ['url', 'Web address'], ['password', 'Password']],
           },
           {
             col: 'Country',
@@ -301,6 +332,9 @@ export const TYPES = {
             options: [['', 'Site default (US if not set)'], ['US', 'United States (+1)'], ['CA', 'Canada (+1)'], ['GB', 'United Kingdom (+44)'], ['IN', 'India (+91)'], ['INTL', 'Other: international format (+ country code)']],
             hint: 'How the number is checked. The site default is the default-country setting.',
             when: (r) => /^phone$/i.test(r.Constraint || ''),
+          },
+          {
+            col: 'Rows', label: 'Visible lines', input: 'number', min: 2, placeholder: '4', when: (r) => /^textarea$/i.test(r.Constraint || ''),
           },
           { col: 'Input Placeholder', label: 'Placeholder', input: 'text' },
           { col: 'Hide Label', label: 'Hide the label (screen readers still read it)', input: 'toggle' },
@@ -514,6 +548,102 @@ export const TYPES = {
     ],
   },
 
+  'form-consent': {
+    label: 'Consent',
+    labelCol: 'Label',
+    nameCol: 'Name',
+    columns: ['ID', 'Label', 'Name', 'Description', 'Value', 'Required', 'Required Message', 'Validator', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
+    groups: [
+      {
+        title: 'Basics',
+        fields: [
+          {
+            col: 'Label', label: 'Sentence by the box', input: 'textarea', hint: '[text](url) makes a link, **text** is bold. E.g. I agree to the [terms](/terms).',
+          },
+          {
+            col: 'Description', label: 'Terms shown above the box', input: 'textarea', hint: 'Optional. A blank line starts a new paragraph.',
+          },
+        ],
+      },
+      { title: 'Rules', fields: [...required, VALIDATOR] },
+      { title: 'Show when', fields: SHOW_WHEN },
+      {
+        title: 'Data',
+        open: false,
+        fields: [
+          {
+            col: 'Name', label: 'Saved as', input: 'text', hint: 'The data name sent to and read from the API.',
+          },
+          {
+            col: 'Value', label: 'Sent when ticked', input: 'text', placeholder: 'true', hint: 'Not ticked = false.',
+          },
+        ],
+      },
+    ],
+  },
+
+  'form-file': {
+    label: 'File upload',
+    labelCol: 'Label',
+    nameCol: 'Name',
+    columns: ['ID', 'Label', 'Name', 'Hide Label', 'Accept', 'Max Size', 'Multiple', 'Max Files', 'Required', 'Required Message', 'Validator', 'Help Message', 'Description', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
+    groups: [
+      {
+        title: 'Basics',
+        fields: [
+          { col: 'Label', label: 'Label', input: 'text' },
+          { col: 'Hide Label', label: 'Hide the label (screen readers still read it)', input: 'toggle' },
+        ],
+      },
+      {
+        title: 'Files',
+        fields: [
+          {
+            col: 'Accept', label: 'File types', input: 'text', placeholder: '.pdf, image/*', hint: 'Blank = any type. The server must check again.',
+          },
+          {
+            col: 'Max Size', label: 'Largest file (MB)', input: 'number', min: 0,
+          },
+          { col: 'Multiple', label: 'Several files', input: 'toggle' },
+          {
+            col: 'Max Files', label: 'At most (files)', input: 'number', min: 1, when: (r) => on(r.Multiple),
+          },
+        ],
+      },
+      { title: 'Rules', fields: [...required, VALIDATOR] },
+      { title: 'Help text', fields: [help('Help Message'), description] },
+      { title: 'Show when', fields: SHOW_WHEN },
+      {
+        title: 'Data',
+        open: false,
+        fields: [{
+          col: 'Name', label: 'Saved as', input: 'text', hint: 'Sent as a file part of a multipart request.',
+        }],
+      },
+    ],
+  },
+
+  'form-hidden': {
+    label: 'Hidden value',
+    labelCol: 'Name',
+    nameCol: 'Name',
+    columns: ['ID', 'Name', 'Value', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
+    groups: [
+      {
+        title: 'Basics',
+        fields: [
+          {
+            col: 'Name', label: 'Saved as', input: 'text', hint: 'The data name sent with the form.',
+          },
+          {
+            col: 'Value', label: 'Value', input: 'text', placeholder: 'e.g. urlParam:utm_source', hint: 'Plain text, urlParam:x (the page address), date: (today) or store:field. Not for secrets: the page source shows it.',
+          },
+        ],
+      },
+      { title: 'Show when', fields: SHOW_WHEN },
+    ],
+  },
+
   'form-date': {
     label: 'Date',
     labelCol: 'Title',
@@ -630,7 +760,7 @@ export const TYPES = {
             col: 'Action API', label: 'Triggers', input: 'api-picker', when: (r) => !/^reset$/i.test(r.Type),
           },
           {
-            col: 'Action Method', label: 'Method', input: 'select', options: [['POST', 'POST'], ['PUT', 'PUT'], ['PATCH', 'PATCH'], ['DELETE', 'DELETE']], when: hasAction,
+            col: 'Action Method', label: 'Method', input: 'select', options: [['POST', 'POST'], ['PUT', 'PUT'], ['PATCH', 'PATCH'], ['DELETE', 'DELETE'], ['GET', 'GET (answers in the address)']], when: hasAction,
           },
           {
             col: 'Action Endpoint', label: 'Endpoint', input: 'text', placeholder: '/v1/feedback', when: hasAction,
@@ -740,6 +870,18 @@ export const ADD_MENU = [
     values: {
       Label: 'Search', 'Min Chars': '2', 'Must Pick From Results': 'true', Autocomplete: 'off',
     },
+  },
+  {
+    group: 'Fields', label: 'Long text', kind: 'form-text', values: { Constraint: 'textarea', Label: 'Message', Rows: '4' },
+  },
+  {
+    group: 'Fields', label: 'Consent checkbox', kind: 'form-consent', values: { Label: 'I agree to the [terms and conditions](/terms)', Required: 'true' },
+  },
+  {
+    group: 'Fields', label: 'File upload', kind: 'form-file', values: { Label: 'Attachment', 'Max Size': '10' },
+  },
+  {
+    group: 'Fields', label: 'Hidden value', kind: 'form-hidden', values: { Name: 'source', Value: 'urlParam:utm_source' },
   },
   {
     group: 'Fields', label: 'Button', kind: 'form-button', values: { Title: 'Submit', Type: 'submit' },

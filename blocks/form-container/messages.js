@@ -45,6 +45,20 @@ export const DEFAULT_MESSAGES = Object.freeze({
   'lookup-failed': 'We couldn\'t search just now. Please try again.',
   'lookup-must-pick': 'Please choose one of the results',
 
+  /* robot check (captcha.js) */
+  'captcha-label': 'Robot check',
+  'captcha-required': 'Please complete the check that you\'re not a robot.',
+  'captcha-failed': 'The robot check couldn\'t load. Please reload the page and try again.',
+  'captcha-preview': 'A robot check ({provider}) appears here on the site.',
+
+  /* new field types (Phase C) */
+  'consent-required': 'Please tick the box to continue',
+  'file-required': 'Please choose a file',
+  'file-too-big': '{name} is larger than {max} MB',
+  'file-type': '{name} isn\'t an accepted file type ({accept})',
+  'file-too-many': 'Please choose no more than {max} files',
+  locked: '(locked)',
+
   /* field parts */
   'date-months': 'January, February, March, April, May, June, July, August, September, October, November, December',
   'date-month': 'Month',

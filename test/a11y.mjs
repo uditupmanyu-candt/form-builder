@@ -60,7 +60,7 @@ try {
     await check(page, `${form} (as loaded)`);
     // errors on show: "!" in every visible text field (format errors), then submit once it is
     // enabled (forms enable it after a change), which flags the required fields too
-    const inputs = page.locator('.form-container input:visible:not([type=checkbox]):not([type=radio]):not([readonly])');
+    const inputs = page.locator('.form-container :is(input, textarea):visible:not([type=checkbox], [type=radio], [type=file], [readonly])');
     for (let i = 0; i < await inputs.count(); i += 1) {
       await inputs.nth(i).fill(await inputs.nth(i).getAttribute('type') === 'number' ? '99999999' : '!');
       await inputs.nth(i).blur();

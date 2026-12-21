@@ -1,9 +1,10 @@
 /*
  * form text — one row of the `form-text` tab (the AEM "Form Text Field" dialog).
  *
- * Properties   ID, Constraint (text | name | email | tel | phone | number | zipCodeUS | url |
- *              password), Label, Name, Hide Label, Transform Input (uppercase | lowercase |
- *              capitalize), Trim input, Country (phone: US | CA | GB | IN | INTL; blank = the
+ * Properties   ID, Constraint (text | textarea | name | email | tel | phone | number | zipCodeUS |
+ *              url | password), Rows (textarea: visible lines, default 4), Label, Name,
+ *              Hide Label, Transform Input (uppercase | lowercase | capitalize), Trim input,
+ *              Country (phone: US | CA | GB | IN | INTL; blank = the
  *              site's default-country, blank = US)
  * About        Help Message (info icon), Input Placeholder, Description, Autocomplete
  * Constraints  Constraint Message, Make read only, Lock if API not empty, Required,
@@ -42,6 +43,8 @@ const CONSTRAINTS = {
   url: { type: 'url', re: /^https?:\/\/\S+$/i, message: 'url' },
   password: { type: 'password' },
   text: { type: 'text' },
+  // long text: a <textarea>, with every check a text field has
+  textarea: { type: 'textarea' },
 };
 // a Pattern is only tried on values up to this length (longer = fails), so an author's
 // expression can't hang the page on a pasted wall of text
@@ -87,8 +90,10 @@ export default async function create(row) {
     hideLabel: isTrue(row['Hide Label']),
   });
 
-  const input = document.createElement('input');
-  input.type = constraint.type;
+  const multiline = constraint.type === 'textarea';
+  const input = document.createElement(multiline ? 'textarea' : 'input');
+  if (multiline) input.rows = Math.min(Math.max(Number.parseInt(text(row.Rows), 10) || 4, 2), 20);
+  else input.type = constraint.type;
   input.id = id;
   input.name = name;
   if (constraint.type === 'tel') input.inputMode = 'tel';

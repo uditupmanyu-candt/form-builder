@@ -7,9 +7,9 @@
   ":version": 3,
   ":type": "multi-sheet",
   "settings": {
-    "total": 2,
+    "total": 4,
     "offset": 0,
-    "limit": 2,
+    "limit": 4,
     "data": [
       {
         "key": "personas-sheet",
@@ -18,6 +18,14 @@
       {
         "key": "default-country",
         "value": ""
+      },
+      {
+        "key": "turnstile-site-key",
+        "value": "1x00000000000000000000AA"
+      },
+      {
+        "key": "recaptcha-site-key",
+        "value": "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI"
       }
     ]
   },

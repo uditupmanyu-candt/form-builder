@@ -15,8 +15,9 @@ recommendation for each gap.
   Conditions pages. Anything not confirmed there is marked **unverified**.
 - Our facts are from `main` at `ee9959c` (`tools/form-builder/schema.js`,
   `blocks/form-container/components/*`, `blocks/form-container/form-container.js`).
-- **Updated after Phase A** (branch `feature/fb-phase-a-fields`) and **Phase B**
-  (`feature/fb-phase-b-sources`): rows marked **(A)** / **(B)** changed status. Section 1 describes `main` before Phase A, with Phase A changes noted.
+- **Updated after Phase A** (branch `feature/fb-phase-a-fields`) **Phase B**
+  (`feature/fb-phase-b-sources`) and **Phase C** (`feature/fb-phase-c-submit`): rows marked
+  **(A)** / **(B)** / **(C)** changed status. Section 1 describes `main` before Phase A, with Phase A changes noted.
 
 ## 1. What we have today
 
@@ -127,10 +128,10 @@ pop-up display with `#link` opening; brands / themes from one org sheet.
 | **Drop-down List** | Listed component; multiple selection: **unverified** | `form-dropdown`: static, sheet, API (GET / POST, params, paths), registered list, cascading, cache (B) | **Built** (single choice); multi-select Missing | Keep. Multi-select: **defer** |
 | **Radio Button** | Listed component | `form-options` Radio Group; sheet + list sources (B) | **Built** | Keep |
 | **Checkbox Group** | Listed component | `form-options` Checkbox Group; sheet + list sources (B) | **Built**; no min/max number of ticks | Min/max ticks: **defer** |
-| **Checkbox** (single) | Listed component | none (a one-option Checkbox Group works around it) | **Missing** | **Build** as consent checkbox (C4) |
+| **Checkbox** (single) | Listed component | `form-consent` (C) | **Built (C)** (as a consent / agreement box) | Keep |
 | **Switch** | Boolean ON / OFF: On / Off Display Text, On / Off Data Value | none | **Missing** | **Defer** (single checkbox with a switch style later) |
-| **Terms and Conditions** | Composite: text + consent checkbox ("Show Approval Option") + optional links; "Show as a pop-up" | none (a section Description + checkbox group approximates it) | **Missing** | **Build** consent / terms checkbox (C4) |
-| **File Attachment** | Maximum file size (MB), Allowed file types, Allow multiple attachments, Drag Drop Text, Required, messages | none | **Missing** | **Build** (C4), needs multipart (C3) and a receiving server (C5) |
+| **Terms and Conditions** | Composite: text + consent checkbox ("Show Approval Option") + optional links; "Show as a pop-up" | `form-consent`: terms text (Description) + sentence with links + box (C) | **Built (C)**; no "show as a pop-up" | Pop-up terms: **defer** |
+| **File Attachment** | Maximum file size (MB), Allowed file types, Allow multiple attachments, Drag Drop Text, Required, messages | `form-file`: Accept, Max Size, Multiple, Max Files, multipart (C) | **Built (C)**; no drag-and-drop text | Receiving server: C5 decision. Drag and drop: **defer** |
 | **Text** (static text) | Listed component | Section **Description** (markdown: paragraphs, links, bold) | **Partial**: no standalone text item between fields | **Defer** (a Description on a section covers it) |
 | **Image** | Listed component | none | **Missing** | **Skip** (page content handles images) |
 | **Form Title** | Listed component | Form row **Title** + Title Level | **Built** | Keep |
@@ -141,11 +142,11 @@ pop-up display with `#link` opening; brands / themes from one org sheet.
 | **Horizontal / Vertical Tabs** | Listed components | none | **Missing** | **Defer** (C6) |
 | **Wizard** | Listed component | `Display` = wizard: Progress (counter / dots / bar / counter-dots), Back / Next labels, step errors, result steps, Remember Progress | **Built** | Keep |
 | **Adaptive Form Fragment** | Listed component | `form-include` (whole form or one section) | **Built** | Keep |
-| **Button / Submit Button / Reset Button** | Listed components | `form-button` submit / reset, own actions | **Built** | Real GET submit, headers, body formats: **build** (C2–C3) |
-| **CAPTCHA (reCAPTCHA)**, **hCaptcha** | Listed components | none | **Missing** | **Build** with public submit (C1); Turnstile support in AEM Forms: **unverified** |
+| **Button / Submit Button / Reset Button** | Listed components | `form-button` submit / reset, own actions; GET, headers, JSON / form / multipart (C) | **Built** | Keep |
+| **CAPTCHA (reCAPTCHA)**, **hCaptcha** | Listed components | Captcha: Turnstile or reCAPTCHA v2, token sent for the server to verify (C) | **Built (C)** (client side); hCaptcha not offered | Server verification: C5 decision |
 | **Scribble Signature** | Listed component | none | **Missing** | **Skip** for now (no current use) |
-| **Hidden field** | Not in the 30 Core Components listed; a hidden field elsewhere in AEM Forms: **unverified** | none (Additional Payload Mapping and prefill pass values without a field) | **Missing** | **Build** (C4) |
-| **Textarea** | Text Box "Allow Multiple Lines" | none | **Missing** | **Build** (C4) |
+| **Hidden field** | Not in the 30 Core Components listed; a hidden field elsewhere in AEM Forms: **unverified** | `form-hidden` (C) | **Built (C)** | Keep |
+| **Textarea** | Text Box "Allow Multiple Lines" | `form-text` Format `textarea` + Rows (C) | **Built (C)** | Keep |
 | **Validation: Required** | All input components | Required + Required Message on every field type; defaults from the `messages` tab (A) | **Built** | Keep |
 | **Validation: Pattern / regex** | Text Box **Pattern**, Phone **Validation Pattern** | form-text **Pattern** + **Pattern Message** (A) | **Built (A)** | Keep |
 | **Validation: Min / Max characters** | Text Box, Phone | form-text Min / Max chars + messages | **Built** | Keep |
@@ -159,7 +160,7 @@ pop-up display with `#link` opening; brands / themes from one org sheet.
 | **Text for screen readers** | Accessibility tab | Aria Label (form row only); labels / errors wired with `aria-describedby` | **Partial** | **Defer** per-field override |
 | **Hide / Disable component** | Basic tab | Conditions (+ leave out), Make read only / Readonly | **Built** (hide), **Partial** (disable = read only) | Keep |
 
-## 3. Phase A and Phase B: done
+## 3. Phases A, B and C: done
 
 Built on `feature/fb-phase-a-fields`: strict `phone` per country with `tel` unchanged; Name
 (First + Last name pair) and Date of birth defaults with autofill and their own checks; the
@@ -175,3 +176,8 @@ settings sheet's `lists` tab), shared requests with an optional cache, the stati
 fallback with a note, cascading lists (`store:field` params), long sheets read past 1,000 rows,
 asynchronous and cross-field brand checks, and the `form-lookup` type-ahead. Details:
 tools/form-builder/README.md, "Option lists" and "Lookup".
+
+Phase C (`feature/fb-phase-c-submit`): public forms (Requires Sign-in), a robot check
+(Turnstile / reCAPTCHA), real GET, Request Headers (non-secret only), JSON / form / multipart
+bodies, and the long text, hidden, consent and file upload fields. The submit service (email,
+PDF, sheet, webhook on the server) waits for a decision: docs/submit-service-proposal.md.

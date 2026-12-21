@@ -72,6 +72,7 @@ Document Authoring.
 | `personas-sheet` | `/forms/sample-api/v1/profile/lightweight` | The sample users sheet behind **Preview as** (see personas) |
 | `default-country` | `US` / `CA` / `GB` / `IN` / `INTL` | How `phone` fields are checked when their **Country** is blank (blank = `US`). Read by the form block on the site too |
 | `dob-min-age` | `18` | **Min Age** of a new **Date of birth** field (+ Add → Default fields). Blank = 18 |
+| `turnstile-site-key`, `recaptcha-site-key` | `0x4AAAA…` | The **public** site key of the robot check (Cloudflare Turnstile / Google reCAPTCHA v2). The secret key never goes here: it belongs on the server that receives the forms |
 
 ### `lists` tab (optional: registered option lists)
 
@@ -126,6 +127,10 @@ Everything the form block shows by itself (not authored on a field): default err
 | `checking` | Checking… (an asynchronous brand check is running) |
 | `lookup-min` / `lookup-searching` / `lookup-results` / `lookup-result` / `lookup-none` / `lookup-failed` / `lookup-must-pick` | Type at least {min} characters to search / Searching… / {n} results. Use the up and down arrows to choose one. / 1 result. … / No results / We couldn't search just now. Please try again. / Please choose one of the results |
 | `button-no-api` | This button has no API to send to yet. |
+| `captcha-label` / `captcha-required` / `captcha-failed` / `captcha-preview` | Robot check / Please complete the check that you're not a robot. / The robot check couldn't load. … / A robot check ({provider}) appears here on the site. |
+| `consent-required` | Please tick the box to continue |
+| `file-required` / `file-too-big` / `file-type` / `file-too-many` | Please choose a file / {name} is larger than {max} MB / {name} isn't an accepted file type ({accept}) / Please choose no more than {max} files |
+| `locked` | (locked) (after the label of a field locked once pre-filled) |
 | `preview-sample` / `previewing-as` / `preview-not-sent` / `sample-kept` / `what-was-sent` / `popup-preview` … | Preview hosts, the sample API and the builder preview only |
 
 The full list, with every default, is `DEFAULT_MESSAGES` in `blocks/form-container/messages.js`.
@@ -157,7 +162,9 @@ The APIs a form button can call on its own (builder: select the button → **Act
 | `feedback` | Send feedback | POST | `/v1/feedback` | `/udit/drafts/udit/sample-api` | |
 | `account` | Save account settings | PUT | `/v1/profile/me/account` | | |
 
-`Method` is GET, POST, PUT, PATCH or DELETE (blank = POST); `Endpoint` starts with `/`. A blank
+`Method` is GET, POST, PUT, PATCH or DELETE (blank = POST); `Endpoint` starts with `/`. **GET**
+sends the answers as query parameters with no body (since December 2026: before, a GET was
+sent with a body, which browsers refuse, so it never worked). DELETE is sent with a body. A blank
 `API Base` uses the form's. Picking an API copies its method, endpoint and base into the button,
 so the form keeps working if the tab changes later.
 
@@ -338,6 +345,52 @@ and lists too since December 2026.
   without an address quietly uses the Options (as before).
 - **Long sheets:** Edge Delivery returns 1,000 rows per request; longer sheets are read page by
   page (up to 20,000 rows). Before December 2026 rows after the first 1,000 were cut off.
+
+## Who can send a form, and how it is sent
+
+**Who can send it** (`Requires Sign-in` on the form row): blank = **signed-in visitors only**, as
+before. `false` = **anyone**:
+- the form is sent without a sign-in (no `Authorization` header when nobody is signed in);
+- no "please sign in" notice;
+- on the sample API a signed-out visitor's save is kept as `anonymous`.
+
+A signed-in visitor's token is still sent. The builder suggests a robot check for every public
+form that saves.
+
+**Robot check** (`Captcha`): `turnstile` (Cloudflare Turnstile) or `recaptcha` (Google
+reCAPTCHA v2).
+- It appears before the form's first button, with the site key from the site settings
+  (`turnstile-site-key` / `recaptcha-site-key`).
+- Its token is sent with the answers as `captchaToken` (`Captcha Field` to rename it). Sending
+  waits until the check is done (`captcha-required`). A check that can't load blocks sending
+  (`captcha-failed`) rather than letting it through.
+- **The server must verify the token with the secret key**: the browser can't
+  (docs/submit-service-proposal.md).
+- The builder preview shows a placeholder: real keys only work on the site's domain.
+- The provider's script comes from its fixed address, never from a sheet.
+
+**How it is sent** (Saving):
+
+| Column | Builder setting | Meaning |
+|---|---|---|
+| `Submit HTTP method` | Method | POST (blank), PUT, PATCH, or **GET**: the answers as query parameters (`q=tennis&filter.kind=school&levels=1&levels=3`), no body |
+| `Body Format` | Send as | blank = **JSON** (as before), `form` = form-urlencoded, `multipart` = multipart/form-data. Nested answers use dots (`contact.email`), a list repeats its key. A form with a **file upload** is always sent as multipart |
+| `Request Headers` | Extra headers | one `Name: value` per line; the value may be `urlParam:x`, `store:field` … **Non-secret only:** `Authorization`, `Cookie`, `Content-Type`, `Host` … and any name with *token, secret, password, key, auth, session* or *credential* are refused, and the builder says so. Client code is public: secrets belong on the server |
+
+Button actions use the same headers and body format. The sign-in token is only ever added by the
+block (`Authorization: Bearer …`), never from a sheet.
+
+## More field types
+
+| + Add | Tab | What it is |
+|---|---|---|
+| **Long text** | `form-text`, Format `textarea` | A `<textarea>` (`Rows`: visible lines, default 4), with every check a text field has (required, characters, Pattern …) |
+| **Consent checkbox** | `form-consent` | One checkbox with a sentence (`Label`; `[text](url)` makes a link) and optional terms above it (`Description`). Sends `Value` when ticked (blank = `true`), `false` when not. Required = must be ticked (`consent-required`) |
+| **File upload** | `form-file` | `Accept` (`.pdf, image/*`), `Max Size` (MB per file), `Multiple` + `Max Files`. Checked in the browser (`file-type`, `file-too-big`, `file-too-many`); **the server must check again**. Sent as multipart; not carried to a next form; the sample API shows name, size and type. GET can't send files (the builder flags it) |
+| **Hidden value** | `form-hidden` | Sent with the form, not shown: `Value` is plain text, `urlParam:utm_source`, `date:` or `store:field`; pre-fill can replace it; a rule can leave it out. Not for secrets |
+
+Sample: `samples/public-contact.json` (public, robot check, long text, two hidden values, consent,
+optional file).
 
 ## Lookup (type-ahead search)
 

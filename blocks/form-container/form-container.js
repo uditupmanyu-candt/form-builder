@@ -67,11 +67,14 @@ import {
 } from './brands/brands.js';
 import { isSampleApi, sampleGet, sampleSave } from './sample-api.js';
 import { msg } from './messages.js';
-import { loadSiteConfig, siteLists } from './site-config.js';
+import { loadSiteConfig, siteLists, siteSettings } from './site-config.js';
 import { fetchSheetAll } from './options.js';
 import { attachBrandCheck } from './validators.js';
+import { buildRequest, describeFiles, requestSettings } from './submit.js';
+import { PROVIDERS, captchaOf, mountCaptcha } from './captcha.js';
 
-const COMPONENTS = ['form-text', 'form-dropdown', 'form-options', 'form-date', 'form-lookup', 'form-button'];
+const COMPONENTS = ['form-text', 'form-dropdown', 'form-options', 'form-date', 'form-lookup',
+  'form-consent', 'form-file', 'form-hidden', 'form-button'];
 const RULE_TABS = ['form-container', ...COMPONENTS];
 const VISITOR = 'visitor.';
 const isVisitorName = (name) => text(name).startsWith(VISITOR);
@@ -190,7 +193,19 @@ async function request(url, init) {
   }
 }
 const kindOf = (value) => text(value).replace(/[\s_]+/g, '-').toLowerCase();
-const clone = (obj) => JSON.parse(JSON.stringify(obj ?? {}));
+const isFile = (v) => typeof File !== 'undefined' && v instanceof File;
+/** A copy of answers / loaded data, like a JSON round trip, except that a File stays itself. */
+const clone = (obj) => {
+  const copy = (v) => {
+    if (Array.isArray(v)) return v.map((x) => (x === undefined ? null : copy(x)));
+    if (v && typeof v === 'object' && !isFile(v)) {
+      return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)
+        .map(([k, x]) => [k, copy(x)]));
+    }
+    return v;
+  };
+  return copy(obj ?? {});
+};
 
 /**
  * Where an item sits on its container's grid, per breakpoint (the AEM layout grid):
@@ -468,6 +483,14 @@ export default async function decorate(block) {
     const byControl = new WeakMap();
     components.forEach((c) => c.controls.forEach((ctrl) => byControl.set(ctrl, c)));
 
+    /* who may send it: Requires Sign-in (blank = yes, as before); false = anyone */
+    const requiresSignIn = !/^(false|no|0|off)$/i.test(text(row['Requires Sign-in']));
+    const signedOutNotice = () => {
+      if (requiresSignIn) notice.dataset.mode = notice.dataset.mode || 'signed-out';
+    };
+    // the sample API keeps a signed-out visitor's save of a public form as "anonymous"
+    const saveAs = () => (!requiresSignIn && (!sampleUser || sampleUser === 'signed-out') ? 'anonymous' : sampleUser);
+
     /* prefill */
     const token = authToken(top);
     let data = {};
@@ -484,7 +507,7 @@ export default async function decorate(block) {
     } else if (/^api$/i.test(text(row['Get data from'])) && endpoint && isSampleApi(inherited(top, 'API Base'))) {
       // the sample API: the previewed user's row of the endpoint's sheet (signed out = 401)
       const r = await sampleGet(inherited(top, 'API Base'), endpoint, sampleUser, fetchJson);
-      if (r.status === 401) notice.dataset.mode = notice.dataset.mode || 'signed-out';
+      if (r.status === 401) signedOutNotice();
       else {
         signedIn = true;
         data = (r.ok && r.json) || {};
@@ -508,7 +531,7 @@ export default async function decorate(block) {
       });
       if (r.status === 401) { // the sign-in expired: signed out, not a blank form
         signedIn = false;
-        notice.dataset.mode = notice.dataset.mode || 'signed-out';
+        signedOutNotice();
       } else data = (r.ok && r.json) || {};
     } else if (token) {
       signedIn = true;
@@ -517,7 +540,7 @@ export default async function decorate(block) {
       applySample(data, sample);
       notice.dataset.mode = 'preview';
     } else {
-      notice.dataset.mode = notice.dataset.mode || 'signed-out';
+      signedOutNotice();
     }
     const remap = parseArrowMap(row['Prepopulated Map']);
     if (remap.length) {
@@ -535,6 +558,7 @@ export default async function decorate(block) {
       if (c.lockIfFilled && !isEmptyValue(value)) {
         c.setReadonly(true);
         c.el.classList.add('is-locked');
+        c.el.querySelector('.fc-label')?.setAttribute('data-locked', ` ${msg('locked')}`);
       }
     });
 
@@ -596,7 +620,7 @@ export default async function decorate(block) {
     if (dependent.length) await loadDependent();
 
     // what was loaded, to tell which fields the visitor changed (Send back: changed fields)
-    const snapshot = (c) => JSON.stringify(c.getValue() ?? null);
+    const snapshot = (c) => (c.snapshot ? c.snapshot() : JSON.stringify(c.getValue() ?? null));
     let initial = new Map(components.map((c) => [c, snapshot(c)]));
 
     /* conditions (components and sections) */
@@ -729,6 +753,47 @@ export default async function decorate(block) {
       });
     });
 
+    /* robot check (Captcha on the form row): before the first button */
+    const captchaId = captchaOf(row);
+    const captcha = captchaId ? mountCaptcha({
+      provider: captchaId,
+      siteKey: siteSettings()[PROVIDERS[captchaId].keySetting],
+      // the builder preview (and a test persona) shows a placeholder: nothing is sent there
+      preview: !!persona || window.location.pathname.startsWith('/tools/form-builder'),
+    }) : null;
+    if (captcha) {
+      const first = buttons.find((b) => !b.el.hidden) || buttons[0];
+      if (first) first.el.before(captcha.el);
+      else top.grid.append(captcha.el);
+    }
+    /** The robot check isn't done: say so (on the button and by the check), don't send. */
+    const captchaStops = (b) => {
+      const problem = captcha?.required ? captcha.problem() : '';
+      if (!problem) return false;
+      captcha.showProblem(problem);
+      b?.setStatus(problem, true);
+      return true;
+    };
+    const withCaptcha = (payload) => {
+      if (captcha?.required && payload && typeof payload === 'object') {
+        setPath(payload, text(row['Captcha Field']) || 'captchaToken', captcha.token());
+      }
+      return payload;
+    };
+
+    /** Send a save: GET as a query, else the Body Format; Request Headers; the sign-in token. */
+    const send = async (url, method, payload) => {
+      const { headers, format } = requestSettings(row, answers());
+      const req = buildRequest({
+        url, method, payload, format, headers, token: authToken(top),
+      });
+      try {
+        return await request(req.url, req.init);
+      } finally {
+        captcha?.reset(); // a token is good for one send
+      }
+    };
+
     /* per-button actions (form-button.js `action`): an API of its own, part of the form's data */
     const scopeOf = (b) => {
       const { action } = b;
@@ -767,7 +832,7 @@ export default async function decorate(block) {
         b.setStatus(msg('preview-not-sent', { name: persona.label }));
         return;
       }
-      if (!(sample ? sampleUser && sampleUser !== 'signed-out' : signedIn)) {
+      if (requiresSignIn && !(sample ? sampleUser && sampleUser !== 'signed-out' : signedIn)) {
         b.setStatus(inherited(top, 'Sign-in Message') || msg('sign-in-send'));
         return;
       }
@@ -777,15 +842,13 @@ export default async function decorate(block) {
       const changed = callHook(brand, 'beforeSubmit', clone(payload), hookCtx);
       if (changed && typeof changed === 'object') payload = changed;
       delete payload.visitor; // never sent
+      if (captchaStops(b)) return;
+      withCaptcha(payload);
       b.button.disabled = true;
       try {
         const r = sample
-          ? sampleSave(base, target, sampleUser, payload)
-          : await request(`${base}${target}`, {
-            method,
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken(top)}` },
-            body: JSON.stringify(payload),
-          });
+          ? sampleSave(base, target, saveAs(), describeFiles(payload))
+          : await send(`${base}${target}`, method, payload);
         callHook(brand, 'afterSubmit', { ok: r.ok, status: r.status, json: r.json }, hookCtx);
         if (r.status === 401) throw new Error(inherited(top, 'Sign-in Message') || msg('sign-in-send'));
         if (!r.ok) {
@@ -793,7 +856,7 @@ export default async function decorate(block) {
           throw new Error(mapped?.value || '');
         }
         b.setStatus(`${b.successTitle || msg('sent')}${sample ? msg('sample-kept') : ''}`);
-        if (sample) b.showSent?.(payload); // what this button sent (never shown for a real API)
+        if (sample) b.showSent?.(describeFiles(payload)); // what it sent (never for a real API)
         // cleared fields start over: no messages until they are edited or sent again
         if (act.clear) {
           scope.forEach((c) => { c.setValue(null); edited.delete(c); c.el.classList.add('is-fresh'); });
@@ -854,8 +917,10 @@ export default async function decorate(block) {
         if (carry) {
           const wanted = /^all$/i.test(carry) ? null : new Set(carry.split(/[\s,]+/).filter(Boolean));
           const values = {};
+          // files can't be carried to the next form (they stay on this page)
           components.filter((c) => c.name && !isVisitorName(c.name) && !c.el.hidden
-            && (!wanted || wanted.has(c.name))).forEach((c) => { values[c.name] = c.getValue(); });
+            && c.kind !== 'form-file' && (!wanted || wanted.has(c.name)))
+            .forEach((c) => { values[c.name] = c.getValue(); });
           writeCarry(top.id, values);
         }
         window.location.href = nextPage;
@@ -874,7 +939,7 @@ export default async function decorate(block) {
         button?.setStatus(msg('preview-not-sent', { name: persona.label }));
         return;
       }
-      if (!signedIn) {
+      if (requiresSignIn && !signedIn) {
         button?.setStatus(inherited(top, 'Sign-in Message') || msg('sign-in-save'));
         return;
       }
@@ -904,17 +969,19 @@ export default async function decorate(block) {
       const changed = callHook(brand, 'beforeSubmit', clone(payload), hookCtx);
       if (changed && typeof changed === 'object') payload = changed;
       if (payload && typeof payload === 'object') delete payload.visitor; // never sent
+      if (captchaStops(button)) return;
+      withCaptcha(payload);
 
       buttons.forEach((b) => { b.button.disabled = true; });
       try {
         // the sample API keeps the save in this browser; the real API gets the request
         const r = sample
-          ? sampleSave(inherited(top, 'API Base'), submitEndpoint, sampleUser, payload)
-          : await request(`${inherited(top, 'API Base')}${submitEndpoint}`, {
-            method: text(row['Submit HTTP method']).toUpperCase() || 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken(top)}` },
-            body: JSON.stringify(payload),
-          });
+          ? sampleSave(inherited(top, 'API Base'), submitEndpoint, saveAs(), describeFiles(payload))
+          : await send(
+            `${inherited(top, 'API Base')}${submitEndpoint}`,
+            text(row['Submit HTTP method']).toUpperCase() || 'POST',
+            payload,
+          );
         if (r.status === 401) {
           signedIn = false;
           throw new Error(inherited(top, 'Sign-in Message') || msg('sign-in-save'));
@@ -928,7 +995,8 @@ export default async function decorate(block) {
         wizards.forEach((w) => w.done());
         dirty = false;
         button?.setStatus(`${button.successTitle || msg('saved')}${sample ? msg('sample-kept') : ''}`);
-        if (sample) button?.showSent?.(payload); // what the form sent (never shown for a real API)
+        // what it sent (never shown for a real API)
+        if (sample) button?.showSent?.(describeFiles(payload));
         if (nextPage) continueToNext();
         else if (text(row['Redirect URL'])) window.location.href = text(row['Redirect URL']);
         else if (isTrue(row['Refresh Page After Submit'])) window.location.reload();

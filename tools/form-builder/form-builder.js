@@ -33,6 +33,7 @@ import {
 import { NUMBER_OPS } from '../../blocks/form-container/conditions.js';
 import { compilePattern } from '../../blocks/form-container/form-utils.js';
 import { extractOptions, optionSpec } from '../../blocks/form-container/options.js';
+import { parseHeaders } from '../../blocks/form-container/submit.js';
 import {
   client, codeSite, connect, contentBackend, fileName, isFormWorkbook, listSites, loadPreset,
   loadStarter, normalisePath, sheetDependencies,
@@ -459,8 +460,30 @@ function runChecks() {
   const apis = state.config.fromSheet ? state.config.apis : null;
   state.problems = [
     ...checkRules(state.tree, { optionsFor, apis }), ...brandProblems(), ...includeProblems(),
-    ...patternProblems(), ...optionProblems(),
+    ...patternProblems(), ...optionProblems(), ...sendProblems(),
   ];
+}
+
+/** How a form is sent: secret-looking headers, a robot check without key, files and GET. */
+function sendProblems() {
+  const problems = [];
+  state.tree.forms.forEach((form) => {
+    const { row } = form;
+    if (!row) return;
+    const add = (message, level = 'warn') => problems.push({ key: form.key, level, message });
+    parseHeaders(row['Request Headers']).refused.forEach((name) => add(`The header "${name}" is not sent: secrets (and headers the browser sets) don't belong in a form.`));
+    const captcha = text(row.Captcha).toLowerCase();
+    if (captcha && state.config.fromSheet && !state.config.settings.captchaKeys?.[captcha]) {
+      add(`The robot check needs ${captcha}-site-key in the site settings: until then the form can't be sent.`);
+    }
+    const anyone = /^(false|no|0|off)$/i.test(text(row['Requires Sign-in']));
+    if (anyone && !captcha && text(row['Data Submission Endpoint'])) {
+      add('Anyone can send this form: add a robot check (Captcha) so it can\'t be flooded with spam.');
+    }
+    const hasFile = descendants(form).some((n) => n.kind === 'form-file');
+    if (hasFile && /^get$/i.test(text(row['Submit HTTP method']))) add('Files can\'t be sent with GET: use POST or PUT.', 'error');
+  });
+  return problems;
 }
 
 /** Option lists and lookups that can't work: an unknown list, a store: field that isn't there. */
