@@ -46,4 +46,18 @@ History: moved from `uditupmanyu-candt/coaching-usta` on 2026-12-07 with the com
 these files. The full original repo is backed up there as tags `backup/2026-12-07/<branch>`.
 
 Development: `npm install`, `npm run lint`. Code style follows the Edge Delivery boilerplate
-(no build step, native ES modules, Airbnb ESLint, Stylelint standard).
+(no build step, native ES modules, Airbnb ESLint, Stylelint standard). Nothing below ships to
+sites: the dev dependencies (`axe-core`, `playwright-core`) and `test/` are for checking only.
+
+| Command | What it does |
+|---|---|
+| `npm test` | Unit tests of the field checks (Pattern, name, phone per country, messages): Node's test runner, no browser |
+| `npm run test:browser` | The default fields (`samples/default-fields.json`) in Chromium on the real block: valid and invalid input, messages, autofill, and the builder preview with **Preview as** |
+| `npm run a11y [-- /sheet.json …]` | WCAG 2.1 A/AA check (axe-core) of forms as loaded, with errors showing, and as a test visitor |
+| `npm run serve` | A local server: `http://localhost:3456/test/form?form=/samples/default-fields.json` shows any form sheet on a test page (`/configs/*` and `/forms/*` come from `test/fixtures/`) |
+
+The browser checks need a Chromium for `playwright-core`: run `npx playwright-core install
+chromium` once, or set `PLAYWRIGHT_BROWSERS_PATH` to an installed one.
+
+Field types, columns and validations, compared with AEM Forms Core Components:
+[docs/field-inventory.md](docs/field-inventory.md).

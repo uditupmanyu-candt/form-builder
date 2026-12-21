@@ -13,6 +13,7 @@
  * Booleans: true / yes / x (anything else is false).
  */
 import { loadCSS } from '../../scripts/aem.js';
+import { msg } from './messages.js';
 
 export const isTrue = (v) => ['true', 'yes', 'x', '1'].includes(String(v ?? '').trim().toLowerCase());
 export const text = (v) => String(v ?? '').trim();
@@ -130,6 +131,38 @@ export async function fetchJson(url, options) {
   }
 }
 
+/**
+ * An author's Pattern cell → a RegExp that must match the WHOLE value, or null.
+ * Accepts a bare expression (`[A-Z]{2}\d{4}`) or `/expression/i` (only the `i` flag). Built
+ * with the RegExp constructor (no eval), Unicode mode first. An expression that can't be read
+ * returns null and calls onProblem(reason): the field then skips its Pattern check.
+ */
+export function compilePattern(cell, onProblem = () => {}) {
+  const raw = String(cell ?? '').trim();
+  if (!raw) return null;
+  const slashed = raw.match(/^\/(.+)\/([a-z]*)$/s);
+  const body = slashed ? slashed[1] : raw;
+  const flags = slashed ? slashed[2] : '';
+  if (/[^i]/.test(flags)) {
+    onProblem(`only the "i" flag is allowed, not "${flags}"`);
+    return null;
+  }
+  const anchored = `^(?:${body.replace(/^\^/, '').replace(/(?<!\\)\$$/, '')})$`;
+  let re = null;
+  let reason = '';
+  ['u', ''].some((extra) => {
+    try {
+      re = new RegExp(anchored, `${flags}${extra}`);
+      return true;
+    } catch (e) {
+      reason = e.message;
+      return false;
+    }
+  });
+  if (!re) onProblem(reason);
+  return re;
+}
+
 /** Rows of one tab of a multi-sheet workbook (accepts `form-text` or `form text`). */
 export function sheetRows(json, name) {
   const key = Object.keys(json || {}).find((k) => k.replace(/[\s_]+/g, '-').toLowerCase() === name);
@@ -188,7 +221,7 @@ export function fieldFrame({
     tipButton = document.createElement('button');
     tipButton.type = 'button';
     tipButton.className = 'fc-info';
-    tipButton.setAttribute('aria-label', `More information about ${label}`);
+    tipButton.setAttribute('aria-label', msg('more-info', { label }));
     tipButton.setAttribute('aria-expanded', 'false');
     tipButton.setAttribute('aria-controls', tip.id);
     tipButton.addEventListener('click', () => {
@@ -208,6 +241,9 @@ export function fieldFrame({
   const error = document.createElement('p');
   error.className = 'fc-error';
   error.id = `${id}-error`;
+  // read with the field (aria-describedby) and announced when it appears (WCAG 3.3.1, 4.1.3)
+  error.setAttribute('aria-live', 'polite');
+  describedBy.push(error.id);
   const labelRow = document.createElement('div');
   labelRow.className = 'fc-label-row';
   if (asGroup) {

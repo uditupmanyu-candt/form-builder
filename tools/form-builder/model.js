@@ -354,7 +354,9 @@ export function nudgeNode(wb, key, delta) {
  * `kind` is a component tab or 'form-container'; `values` pre-fill the new row.
  * Returns the new node's key.
  */
-export function addNode(wb, kind, containerId, values, { afterKey = null, columns = [] } = {}) {
+export function addNode(wb, kind, containerId, values, {
+  afterKey = null, columns = [], layout = {},
+} = {}) {
   const tree = buildTree(wb);
   const labelCol = kind === 'form-text' ? 'Label' : 'Title';
   const id = kind === 'form-container'
@@ -366,7 +368,15 @@ export function addNode(wb, kind, containerId, values, { afterKey = null, column
   ensureTab(wb, kind).data.push(row);
   const order = orderTab(wb).data;
   const orderRow = newRow(wb, 'order', ORDER_COLUMNS, {
-    Container: containerId, Component: componentLabel(kind), ID: id, 'Desktop Cols': 'full', 'Tablet Cols': 'full', 'Mobile Cols': 'full',
+    Container: containerId,
+    Component: componentLabel(kind),
+    ID: id,
+    'Desktop Cols': 'full',
+    'Tablet Cols': 'full',
+    'Mobile Cols': 'full',
+    // optional starting widths (e.g. two names side by side): only the three Cols columns
+    ...Object.fromEntries(['Desktop Cols', 'Tablet Cols', 'Mobile Cols']
+      .filter((c) => text(layout[c])).map((c) => [c, text(layout[c])])),
   });
   const after = afterKey ? tree.nodes.get(afterKey) : null;
   const sameContainer = after?.orderRow && text(after.orderRow.Container) === containerId;

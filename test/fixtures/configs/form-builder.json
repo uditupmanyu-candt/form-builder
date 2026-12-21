@@ -1,0 +1,20 @@
+{
+  ":names": ["settings", "messages"],
+  ":version": 3,
+  ":type": "multi-sheet",
+  "settings": {
+    "total": 2,
+    "offset": 0,
+    "limit": 2,
+    "data": [
+      { "key": "personas-sheet", "value": "/forms/sample-api/v1/profile/lightweight" },
+      { "key": "default-country", "value": "" }
+    ]
+  },
+  "messages": {
+    "total": 0,
+    "offset": 0,
+    "limit": 0,
+    "data": []
+  }
+}

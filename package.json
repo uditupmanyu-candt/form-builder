@@ -4,16 +4,22 @@
   "version": "1.0.0",
   "description": "Form Builder and the form-container block for every site of the organisation (Edge Delivery Services)",
   "scripts": {
-    "lint:js": "eslint .",
+    "lint:js": "eslint . --ext .js,.mjs",
+    "test": "node --test test/",
+    "a11y": "node test/a11y.mjs",
+    "test:browser": "node test/default-fields.browser.mjs",
+    "serve": "node test/serve.mjs",
     "lint:css": "stylelint \"blocks/**/*.css\" \"tools/**/*.css\"",
     "lint": "npm run lint:js && npm run lint:css",
     "lint:fix": "npm run lint:js -- --fix && npm run lint:css -- --fix"
   },
   "devDependencies": {
     "@babel/eslint-parser": "7.28.6",
+    "axe-core": "4.14.1",
     "eslint": "8.57.1",
     "eslint-config-airbnb-base": "15.0.0",
     "eslint-plugin-import": "2.32.0",
+    "playwright-core": "1.66.1",
     "stylelint": "17.4.0",
     "stylelint-config-standard": "40.0.0"
   }

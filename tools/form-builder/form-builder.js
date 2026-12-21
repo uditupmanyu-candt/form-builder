@@ -14,7 +14,7 @@
  * back, so the form-container block and the raw sheet keep working unchanged.
  */
 import {
-  ADD_MENU, TYPES, isOn,
+  ADD_GROUPS, ADD_MENU, TYPES, isOn,
 } from './schema.js';
 import {
   BREAKPOINTS, addNode, brandOf, buildTree, columnsOf, camelCase, duplicateNode, effectiveLayout,
@@ -31,15 +31,15 @@ import {
   brandAssets, loadOrgBrands, mergeHooks, orgSheetUrl, resolveBrand,
 } from '../../blocks/form-container/brands/brands.js';
 import { NUMBER_OPS } from '../../blocks/form-container/conditions.js';
-import { normaliseOptions } from '../../blocks/form-container/form-utils.js';
+import { compilePattern, normaliseOptions } from '../../blocks/form-container/form-utils.js';
 import {
   client, codeSite, connect, contentBackend, fileName, isFormWorkbook, listSites, loadPreset,
   loadStarter, normalisePath, sheetDependencies,
 } from './da.js';
 import { contentSite, sitePreviewOrigin, useContentSite } from './content.js';
 import {
-  CONFIG_PATH, defaultBrand, defaultConfig, loadConfig, parseConfig, presetsFor, startFolder,
-  upsertPresetRow,
+  CONFIG_PATH, DEFAULT_DOB_MIN_AGE, defaultBrand, defaultConfig, loadConfig, parseConfig,
+  presetsFor, startFolder, upsertPresetRow,
 } from './config.js';
 import { pickFolder, pickForms } from './folder-picker.js';
 import { pickForm } from './form-picker.js';
@@ -455,7 +455,22 @@ function runChecks() {
   const apis = state.config.fromSheet ? state.config.apis : null;
   state.problems = [
     ...checkRules(state.tree, { optionsFor, apis }), ...brandProblems(), ...includeProblems(),
+    ...patternProblems(),
   ];
+}
+
+/** Text fields whose Pattern can't be read: the form ignores it, so any value passes. */
+function patternProblems() {
+  const problems = [];
+  state.tree.nodes.forEach((n) => {
+    if (n.kind !== 'form-text' || !text(n.row?.Pattern)) return;
+    compilePattern(n.row.Pattern, (reason) => problems.push({
+      key: n.key,
+      level: 'warn',
+      message: `The "Must match" expression can't be read (${reason}), so the form ignores it and accepts any value here.`,
+    }));
+  });
+  return problems;
 }
 const problemsOf = (key) => state.problems.filter((p) => p.key === key);
 
@@ -1369,31 +1384,51 @@ function addItem(item) {
     status('Select a wizard (or a step in it) first: steps go inside a wizard.', 'error');
     return;
   }
-  const values = { ...item.values };
-  const type = TYPES[item.kind];
-  if (type.nameCol) values[type.nameCol] = camelCase(values[type.labelCol]);
-  const key = edit(() => {
-    const opts = { afterKey, columns: type.columns };
-    const added = addNode(state.wb, item.kind, containerId, values, opts);
+  // the row values of each field this entry adds ("Saved as" from the label)
+  const prepare = (kind, values) => {
+    const v = { ...values };
+    const type = TYPES[kind];
+    if (type.nameCol) v[type.nameCol] = camelCase(v[type.labelCol]);
+    return v;
+  };
+  const first = prepare(item.kind, {
+    ...item.values,
+    ...(item.minAge ? { 'Min Age': state.config.settings.dobMinAge || DEFAULT_DOB_MIN_AGE } : {}),
+  });
+  const more = (item.also || []).map((a) => ({ kind: a.kind, values: prepare(a.kind, a.values) }));
+  const layout = item.layout || {};
+  const keys = [];
+  edit(() => {
+    const added = addNode(state.wb, item.kind, containerId, first, {
+      afterKey, columns: TYPES[item.kind].columns, layout,
+    });
+    keys.push(added);
     // a new wizard comes with its first steps
     const wizardId = added.split(':')[1];
     (item.steps || []).forEach((title) => addNode(state.wb, 'form-container', wizardId, {
       Title: title, 'Title Level': 'h3',
-    }, { columns: type.columns }));
+    }, { columns: TYPES[item.kind].columns }));
+    // more fields of the same entry (e.g. Last name), each right after the previous one
+    more.forEach((m) => {
+      keys.push(addNode(state.wb, m.kind, containerId, m.values, {
+        afterKey: keys[keys.length - 1], columns: TYPES[m.kind].columns, layout,
+      }));
+    });
     return added;
   });
-  // make the new field's "Saved as" unique as well
-  const node = state.tree.nodes.get(key);
-  const col = TYPES[item.kind].nameCol;
-  if (col) {
+  // make each new field's "Saved as" unique as well
+  keys.forEach((key) => {
+    const node = state.tree.nodes.get(key);
+    const col = TYPES[node?.kind]?.nameCol;
+    if (!col) return;
     const names = new Set([...state.tree.nodes.values()]
       .filter((n) => n !== node && n.row && TYPES[n.kind]?.nameCol)
       .map(dataName));
     let name = node.row[col];
     for (let i = 2; names.has(name); i += 1) name = `${node.row[col]}${i}`;
     node.row[col] = name;
-  }
-  select(key);
+  });
+  select(keys[0]);
   changed();
 }
 
@@ -1567,12 +1602,22 @@ function renderOutline() {
   const menuId = nextId('fb-add');
   const menu = h('div', {
     class: 'fb-add-menu', id: menuId, hidden: true, role: 'menu',
-  }, ADD_MENU.map((item) => h('button', {
-    type: 'button',
-    role: 'menuitem',
-    class: 'fb-add-item',
-    onclick: () => { menu.hidden = true; addItem(item); },
-  }, item.label)));
+  }, ADD_GROUPS.map((group) => {
+    const items = ADD_MENU.filter((item) => (item.group || 'Fields') === group);
+    if (!items.length) return null;
+    const headingId = nextId('fb-add-group');
+    return h(
+      'div',
+      { class: 'fb-add-group', role: 'group', 'aria-labelledby': headingId },
+      h('p', { class: 'fb-add-group-title', id: headingId }, group),
+      items.map((item) => h('button', {
+        type: 'button',
+        role: 'menuitem',
+        class: 'fb-add-item',
+        onclick: () => { menu.hidden = true; addItem(item); },
+      }, item.label)),
+    );
+  }));
   const addButton = h('button', {
     type: 'button',
     class: 'fb-button fb-primary',

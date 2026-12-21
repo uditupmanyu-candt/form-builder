@@ -1,0 +1,77 @@
+{
+  ":names": ["brands", "themes", "settings"],
+  ":type": "multi-sheet",
+  ":version": 3,
+  "brands": {
+    "total": 2,
+    "offset": 0,
+    "limit": 2,
+    "columns": ["ID", "Label", "Description", "Repo", "Ref", "CSS", "JS", "Old IDs"],
+    "data": [
+      {
+        "ID": "default",
+        "Label": "Default",
+        "Description": "Used when a form has no brand: a light card with blue accents and rounder controls.",
+        "Repo": "uditupmanyu-candt/form-builder",
+        "Ref": "",
+        "CSS": "blocks/form-container/brands/default/brand.css",
+        "JS": "blocks/form-container/brands/default/brand.js",
+        "Old IDs": "net-generation"
+      },
+      {
+        "ID": "usta",
+        "Label": "USTA",
+        "Description": "USTA Coaching: the site's dark look with lime accents.",
+        "Repo": "uditupmanyu-candt/form-builder",
+        "Ref": "",
+        "CSS": "blocks/form-container/brands/usta/brand.css",
+        "JS": "",
+        "Old IDs": ""
+      }
+    ]
+  },
+  "themes": {
+    "total": 3,
+    "offset": 0,
+    "limit": 3,
+    "columns": ["Brand", "ID", "Label", "Description", "CSS", "JS", "Old IDs"],
+    "data": [
+      {
+        "Brand": "default",
+        "ID": "default",
+        "Label": "Default",
+        "Description": "Light card, blue accents, rounder controls.",
+        "CSS": "",
+        "JS": "",
+        "Old IDs": ""
+      },
+      {
+        "Brand": "usta",
+        "ID": "usta-normal",
+        "Label": "USTA",
+        "Description": "The site's own look: dark, lime accents.",
+        "CSS": "",
+        "JS": "",
+        "Old IDs": ""
+      },
+      {
+        "Brand": "usta",
+        "ID": "usta-wizard",
+        "Label": "USTA Coaching wizard",
+        "Description": "The ustacoaching.com multi-step pop-up: white card, lime answers. Use with Progress = counter-dots.",
+        "CSS": "blocks/form-container/brands/usta/themes/usta-wizard/usta-wizard.css",
+        "JS": "",
+        "Old IDs": "usta-wizard"
+      }
+    ]
+  },
+  "settings": {
+    "total": 1,
+    "offset": 0,
+    "limit": 1,
+    "columns": ["key", "value"],
+    "data": [
+      { "key": "default-brand", "value": "default" }
+    ]
+  }
+}

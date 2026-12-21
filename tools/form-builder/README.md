@@ -69,6 +69,45 @@ Document Authoring.
 | `presets-folder` | `/forms/presets` | Where "Save as preset" saves copies |
 | `allow-blank` | `true` / `false` | `false` hides the Blank starter |
 | `profile-endpoint` | `https://…/v1/profile/lightweight` | Visitor profile API (https only) |
+| `personas-sheet` | `/forms/sample-api/v1/profile/lightweight` | The sample users sheet behind **Preview as** (see personas) |
+| `default-country` | `US` / `CA` / `GB` / `IN` / `INTL` | How `phone` fields are checked when their **Country** is blank (blank = `US`). Read by the form block on the site too |
+| `dob-min-age` | `18` | **Min Age** of a new **Date of birth** field (+ Add → Default fields). Blank = 18 |
+
+### `messages` tab (optional: rewording or translating the form's own texts)
+
+Everything the form block shows by itself (not authored on a field): default error messages,
+"Month / Day / Year", "Back / Next", "Saved", "Sign in"… One row per text to change, columns
+`key` | `value`; leave out what you keep. A message authored on the field (**Required Message**,
+**Constraint Message**, **Pattern Message** …) still wins. The block reads this tab itself, so
+**preview / publish** the sheet after a change. Placeholders in braces are filled in.
+
+| key | Default |
+|---|---|
+| `required` | This field is required |
+| `select-required` | Please select an option (dropdown, radio, checkbox group) |
+| `date-required` / `date-incomplete` | Please enter a date / Please choose a month, day and year |
+| `date-future` | The date can't be in the future (date of birth) |
+| `age-range` / `age-any` | Age must be between {min} and {max} / any |
+| `name` | Please use letters, spaces, hyphens and apostrophes only |
+| `email` / `phone` / `tel` | Please enter a valid email address / … phone number |
+| `number` / `zip` / `url` | Please enter a number / a valid ZIP code / a valid URL (https://…) |
+| `pattern` | Please match the requested format |
+| `min-chars` / `max-chars` | Please enter at least {min} / no more than {max} characters |
+| `min-value` / `max-value` | Please enter {min} or more / {max} or less |
+| `date-months` | January, February, … December (12 names, comma-separated) |
+| `date-month` / `date-day` / `date-year` | Month / Day / Year |
+| `wizard-step` / `wizard-back` / `wizard-next` | Step / Back / Next |
+| `wizard-counter` / `wizard-counter-short` | {step} {n} of {total} / {step} {n} / {total} |
+| `button-submit` | Submit (a button with no title) |
+| `saved` / `sent` / `save-failed` | Saved / Sent / Something went wrong. Please try again. |
+| `sign-in-save` / `sign-in-send` / `sign-in-view` / `sign-in` | Sign in to save your changes. / … to send this. / … to view and update your details. / Sign in |
+| `load-failed` | We couldn't load your details just now, … |
+| `more-info` / `show-options` | More information about {label} / Show options for {label} |
+| `popup-title` / `popup-close` | Form / Close {title} |
+| `preview-sample` / `previewing-as` / `what-was-sent` / `popup-preview` … | Preview hosts and the builder preview only |
+
+The full list, with every default, is `DEFAULT_MESSAGES` in `blocks/form-container/messages.js`.
+The builder warns about unknown keys and empty values.
 
 ### `personas` tab (optional: the "Preview as" list)
 
@@ -196,6 +235,57 @@ Additional Payload Mapping, Redirect, Next Form Page, Refresh or Clear Form sett
 to the form's own save. The builder flags a missing endpoint, an
 API ID that isn't in the apis tab, and picked fields the form doesn't have. Demo:
 `/udit/drafts/udit/presets/usta-feedback-and-submit` (page `form-demos/usta-feedback-and-submit`).
+
+## Fields and their checks
+
+**+ Add** lists fields in three groups:
+- **Default fields:** common fields with their checks and browser autofill already set.
+- **Fields:** the other field types.
+- **Layout:** section, wizard, step, sub-form.
+
+| Default field | What it adds |
+|---|---|
+| **Name (first + last)** | Two text fields side by side: **First name** (`firstName`, autofill `given-name`) and **Last name** (`lastName`, `family-name`), Format **Name**, spaces trimmed |
+| **Email** | Text field, Format **Email**, autofill `email` |
+| **Phone** | Text field, Format **Phone (checked for its country)**, autofill `tel` |
+| **Date of birth** | Date field (`dateOfBirth`), autofill `bday`, the last 100 years up to this year, **Age check** on with **Youngest age** = the `dob-min-age` setting (18) |
+
+A text field's **Format** (`Constraint` column) and its built-in check:
+
+| Format | Check |
+|---|---|
+| Text, Password | none |
+| **Name** (`name`) | Letters (any language), spaces, hyphens and apostrophes, with at least one letter: *Mary-Jane*, *O'Brien*, *José Luis* pass; *R2D2*, *---* don't |
+| Email | something@something.xx, no spaces |
+| **Phone** (`phone`) | Checked for its **Country** (`Country` column; blank = the site's `default-country`; blank = US), ignoring spaces, dashes, dots and brackets. **US / CA:** 10 digits, area code not starting with 0 or 1, optional leading 1 / +1. **GB:** 10 digits after the trunk 0 or +44. **IN:** 10 digits starting 6–9 (mobile), optional 0 / +91. **INTL** (or any other country code): + and 7–15 digits |
+| Phone (any format) (`tel`) | + and 10 or more digits, spaces, ( ) . - |
+| Number | a number; **Lowest / Highest number** with their own messages |
+| US ZIP code, Web address | 12345 or 12345-6789; https://… |
+
+**Behaviour change (December 2026):** `phone` used to be the same loose check as `tel`, so it
+accepted `----------`. Every existing `phone` field now uses its country's rule, US when nothing
+is set, so a number that isn't 10 real US digits is refused. Use **Phone (any format)** where any
+number should be accepted, or set the field's **Country** / the site's `default-country`.
+
+**Must match** (`Pattern` + `Pattern Message` columns, any text field): a regular expression the
+**whole** value must match, checked after the format. Example: `[A-Z]{2}\d{6}` for *AB123456*.
+`/…/i` ignores upper / lower case. Leading `^` and trailing `$` are optional. An expression that
+can't be read is ignored, so any value passes, and the builder shows a warning on the field. Values
+over 1,000 characters fail a Pattern without being tried.
+
+**Number range messages** (`Min Value Message`, `Max Value Message`): their own message for "too
+low" and "too high". When blank, the **Constraint Message** is used, as before, then the default.
+
+**Date of birth** (date field with **Age check** on): a date in the future is refused
+(`date-future` message), then the age must be within **Youngest / Oldest age**. **Browser
+autofill** = Date of birth (`Autocomplete` = `bday`) lets the browser fill all three parts.
+
+Checks run on leaving a field and on Save, in this order, and the first that fails is shown:
+required → format → must match → min / max characters → number range. A message on the field wins,
+then the site's `messages` tab, then the default. The error is linked to its field for screen
+readers (`aria-describedby`) and announced when it appears.
+
+Sample: `samples/default-fields.json` (all four default fields, a Pattern field and a UK phone).
 
 ## Layout mode (like AEM's layout mode)
 

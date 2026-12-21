@@ -238,16 +238,24 @@ export const TYPES = {
     labelCol: 'Label',
     nameCol: 'Name',
     typeLabel: (r) => ({
-      email: 'Email', tel: 'Phone', phone: 'Phone', number: 'Number', zipcodeus: 'ZIP code', url: 'Web address', password: 'Password',
+      name: 'Name', email: 'Email', tel: 'Phone', phone: 'Phone', number: 'Number', zipcodeus: 'ZIP code', url: 'Web address', password: 'Password',
     }[String(r.Constraint || '').toLowerCase()] || 'Text'),
-    columns: ['ID', 'Constraint', 'Label', 'Name', 'Hide Label', 'Transform Input', 'Trim input', 'Help Message', 'Input Placeholder', 'Description', 'Autocomplete', 'Constraint Message', 'Make read only', 'Lock if API not empty', 'Required', 'Required Message', 'Validator', 'Min chars', 'Max chars', 'Min chars message', 'Max chars message', 'Min Value', 'Max Value', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
+    columns: ['ID', 'Constraint', 'Country', 'Label', 'Name', 'Hide Label', 'Transform Input', 'Trim input', 'Help Message', 'Input Placeholder', 'Description', 'Autocomplete', 'Constraint Message', 'Pattern', 'Pattern Message', 'Make read only', 'Lock if API not empty', 'Required', 'Required Message', 'Validator', 'Min chars', 'Max chars', 'Min chars message', 'Max chars message', 'Min Value', 'Max Value', 'Min Value Message', 'Max Value Message', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
     groups: [
       {
         title: 'Basics',
         fields: [
           { col: 'Label', label: 'Label', input: 'text' },
           {
-            col: 'Constraint', label: 'Format', input: 'select', options: [['text', 'Text'], ['email', 'Email'], ['phone', 'Phone'], ['tel', 'Phone (any format)'], ['number', 'Number'], ['zipCodeUS', 'US ZIP code'], ['url', 'Web address'], ['password', 'Password']],
+            col: 'Constraint', label: 'Format', input: 'select', options: [['text', 'Text'], ['name', 'Name (letters, spaces, - and \')'], ['email', 'Email'], ['phone', 'Phone (checked for its country)'], ['tel', 'Phone (any format)'], ['number', 'Number'], ['zipCodeUS', 'US ZIP code'], ['url', 'Web address'], ['password', 'Password']],
+          },
+          {
+            col: 'Country',
+            label: 'Phone number country',
+            input: 'select',
+            options: [['', 'Site default (US if not set)'], ['US', 'United States (+1)'], ['CA', 'Canada (+1)'], ['GB', 'United Kingdom (+44)'], ['IN', 'India (+91)'], ['INTL', 'Other: international format (+ country code)']],
+            hint: 'How the number is checked. The site default is the default-country setting.',
+            when: (r) => /^phone$/i.test(r.Constraint || ''),
           },
           { col: 'Input Placeholder', label: 'Placeholder', input: 'text' },
           { col: 'Hide Label', label: 'Hide the label (screen readers still read it)', input: 'toggle' },
@@ -259,6 +267,16 @@ export const TYPES = {
         fields: [
           {
             col: 'Constraint Message', label: 'Message when the format is wrong', input: 'text', when: (r) => r.Constraint && !/^text$/i.test(r.Constraint),
+          },
+          {
+            col: 'Pattern',
+            label: 'Must match (regular expression)',
+            input: 'text',
+            placeholder: 'e.g. [A-Z]{2}\\d{6}',
+            hint: 'The whole value must match. Checked after the format. Write /…/i to ignore upper / lower case.',
+          },
+          {
+            col: 'Pattern Message', label: 'Message when it doesn\'t match', input: 'text', when: (r) => r.Pattern,
           },
           {
             col: 'Min chars', label: 'Minimum characters', input: 'number', min: 0, when: (r) => !isNumber(r),
@@ -277,6 +295,12 @@ export const TYPES = {
           },
           {
             col: 'Max Value', label: 'Highest number', input: 'number', when: isNumber,
+          },
+          {
+            col: 'Min Value Message', label: 'Message when too low', input: 'text', when: (r) => isNumber(r) && r['Min Value'],
+          },
+          {
+            col: 'Max Value Message', label: 'Message when too high', input: 'text', when: (r) => isNumber(r) && r['Max Value'],
           },
         ],
       },
@@ -398,7 +422,7 @@ export const TYPES = {
     label: 'Date',
     labelCol: 'Title',
     nameCol: 'Name',
-    columns: ['ID', 'Title', 'Name', 'Start Year', 'End Year', 'Month Label', 'Day Label', 'Year Label', 'Readonly', 'Lock if API not empty', 'Required', 'Required Message', 'Validator', 'Help Message', 'Description', 'Age Verification', 'Min Age', 'Max Age', 'Age Verification Message', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
+    columns: ['ID', 'Title', 'Name', 'Start Year', 'End Year', 'Month Label', 'Day Label', 'Year Label', 'Autocomplete', 'Readonly', 'Lock if API not empty', 'Required', 'Required Message', 'Validator', 'Help Message', 'Description', 'Age Verification', 'Min Age', 'Max Age', 'Age Verification Message', 'Conditions', 'Logical Operator', 'When hidden for visitor'],
     groups: [
       {
         title: 'Basics',
@@ -406,6 +430,9 @@ export const TYPES = {
           { col: 'Title', label: 'Label', input: 'text' },
           { col: 'Start Year', label: 'First year', input: 'number' },
           { col: 'End Year', label: 'Last year', input: 'number' },
+          {
+            col: 'Autocomplete', label: 'Browser autofill', input: 'select', options: [['', 'None'], ['bday', 'Date of birth']],
+          },
         ],
       },
       {
@@ -539,17 +566,60 @@ export const TYPES = {
   },
 };
 
-/** The "+ Add" menu: what authors pick, and the row it starts as. */
+/**
+ * The "+ Add" menu: what authors pick, and the row it starts as, in groups (ADD_GROUPS order).
+ *   group      the heading it is listed under
+ *   also       more fields added right after it (e.g. Last name after First name)
+ *   layout     the order row's widths for each field added (default: full width)
+ *   minAge     true: Min Age comes from the site's dob-min-age setting (default 18)
+ */
 const YEAR = String(new Date().getFullYear());
+const HALF = { 'Desktop Cols': '6', 'Tablet Cols': '6', 'Mobile Cols': 'full' };
+export const ADD_GROUPS = ['Default fields', 'Fields', 'Layout'];
 export const ADD_MENU = [
-  { label: 'Text', kind: 'form-text', values: { Constraint: 'text', Label: 'Text' } },
-  { label: 'Email', kind: 'form-text', values: { Constraint: 'email', Label: 'Email', Autocomplete: 'email' } },
-  { label: 'Phone', kind: 'form-text', values: { Constraint: 'phone', Label: 'Phone', Autocomplete: 'tel' } },
-  { label: 'Number', kind: 'form-text', values: { Constraint: 'number', Label: 'Number' } },
+  /* default fields: common fields with their checks and browser autofill already set */
   {
-    label: 'Dropdown', kind: 'form-dropdown', values: { Title: 'Dropdown', Source: 'static', Options: 'Option 1\nOption 2' },
+    group: 'Default fields',
+    label: 'Name (first + last)',
+    kind: 'form-text',
+    values: {
+      Constraint: 'name', Label: 'First name', Autocomplete: 'given-name', 'Trim input': 'true',
+    },
+    also: [{
+      kind: 'form-text',
+      values: {
+        Constraint: 'name', Label: 'Last name', Autocomplete: 'family-name', 'Trim input': 'true',
+      },
+    }],
+    layout: HALF,
   },
   {
+    group: 'Default fields', label: 'Email', kind: 'form-text', values: { Constraint: 'email', Label: 'Email', Autocomplete: 'email' },
+  },
+  {
+    group: 'Default fields', label: 'Phone', kind: 'form-text', values: { Constraint: 'phone', Label: 'Phone', Autocomplete: 'tel' },
+  },
+  {
+    group: 'Default fields',
+    label: 'Date of birth',
+    kind: 'form-date',
+    values: {
+      Title: 'Date of birth', 'Start Year': String(Number(YEAR) - 100), 'End Year': YEAR, Autocomplete: 'bday', 'Age Verification': 'true',
+    },
+    minAge: true,
+  },
+  /* other fields */
+  {
+    group: 'Fields', label: 'Text', kind: 'form-text', values: { Constraint: 'text', Label: 'Text' },
+  },
+  {
+    group: 'Fields', label: 'Number', kind: 'form-text', values: { Constraint: 'number', Label: 'Number' },
+  },
+  {
+    group: 'Fields', label: 'Dropdown', kind: 'form-dropdown', values: { Title: 'Dropdown', Source: 'static', Options: 'Option 1\nOption 2' },
+  },
+  {
+    group: 'Fields',
     label: 'Radio buttons',
     kind: 'form-options',
     values: {
@@ -557,6 +627,7 @@ export const ADD_MENU = [
     },
   },
   {
+    group: 'Fields',
     label: 'Checkboxes',
     kind: 'form-options',
     values: {
@@ -564,11 +635,17 @@ export const ADD_MENU = [
     },
   },
   {
-    label: 'Date', kind: 'form-date', values: { Title: 'Date', 'Start Year': '1930', 'End Year': YEAR },
+    group: 'Fields', label: 'Date', kind: 'form-date', values: { Title: 'Date', 'Start Year': '1930', 'End Year': YEAR },
   },
-  { label: 'Button', kind: 'form-button', values: { Title: 'Submit', Type: 'submit' } },
-  { label: 'Section', kind: 'form-container', values: { Title: 'New section', 'Title Level': 'h3' } },
   {
+    group: 'Fields', label: 'Button', kind: 'form-button', values: { Title: 'Submit', Type: 'submit' },
+  },
+  /* layout */
+  {
+    group: 'Layout', label: 'Section', kind: 'form-container', values: { Title: 'New section', 'Title Level': 'h3' },
+  },
+  {
+    group: 'Layout',
     label: 'Wizard (steps)',
     kind: 'form-container',
     values: {
@@ -577,9 +654,11 @@ export const ADD_MENU = [
     steps: ['Step 1', 'Step 2'],
   },
   {
-    label: 'Step', kind: 'form-container', values: { Title: 'New step', 'Title Level': 'h3' }, needsWizard: true,
+    group: 'Layout', label: 'Step', kind: 'form-container', values: { Title: 'New step', 'Title Level': 'h3' }, needsWizard: true,
   },
-  { label: 'Sub-form (reuse a form)', kind: 'form-include', values: { Title: '', Source: '' } },
+  {
+    group: 'Layout', label: 'Sub-form (reuse a form)', kind: 'form-include', values: { Title: '', Source: '' },
+  },
 ];
 
 export const isOn = on;

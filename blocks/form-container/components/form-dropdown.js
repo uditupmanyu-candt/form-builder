@@ -13,6 +13,7 @@ import {
   fieldFrame, isTrue, loadComponentCSS, makeCondition, normaliseOptions, parseOptions, text,
   uniqueId,
 } from '../form-utils.js';
+import { msg } from '../messages.js';
 
 async function loadOptions(row, ctx) {
   const source = text(row.Source).toLowerCase() || 'static';
@@ -92,14 +93,14 @@ export default async function create(row, ctx) {
     },
     message() {
       if (this.readonly || el.hidden) return '';
-      if (required && !select.value) return text(row['Required Message']) || 'Please select an option';
+      if (required && !select.value) return text(row['Required Message']) || msg('select-required');
       return '';
     },
     validate() {
-      const msg = this.message();
-      select.setCustomValidity(msg);
-      frame.error.textContent = msg;
-      return !msg;
+      const problem = this.message();
+      select.setCustomValidity(problem);
+      frame.error.textContent = problem;
+      return !problem;
     },
   };
   if (isTrue(row.Readonly)) component.setReadonly(true);

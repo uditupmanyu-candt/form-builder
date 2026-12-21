@@ -66,6 +66,8 @@ import {
   brandAssets, loadOrgBrands, mergeHooks, resolveBrand,
 } from './brands/brands.js';
 import { isSampleApi, sampleGet, sampleSave } from './sample-api.js';
+import { msg } from './messages.js';
+import { loadSiteConfig } from './site-config.js';
 
 const COMPONENTS = ['form-text', 'form-dropdown', 'form-options', 'form-date', 'form-button'];
 const RULE_TABS = ['form-container', ...COMPONENTS];
@@ -251,7 +253,9 @@ export default async function decorate(block) {
   const source = link ? new URL(link.getAttribute('href'), window.location.href).href : '';
   block.textContent = '';
   if (!source) return;
-  let workbook = await fetchJson(source);
+  // the site's messages and settings (default-country …) load alongside the form's sheet
+  const [loaded] = await Promise.all([fetchJson(source), loadSiteConfig()]);
+  let workbook = loaded;
   if (!workbook) return;
 
   /* ---- sub-forms (form include): put their content in place first ---- */
@@ -382,8 +386,8 @@ export default async function decorate(block) {
     if (typeof check === 'function' && typeof component.message === 'function') {
       const own = component.message.bind(component);
       component.message = function message() {
-        const msg = own();
-        if (msg || this.readonly || this.el.hidden) return msg;
+        const problem = own();
+        if (problem || this.readonly || this.el.hidden) return problem;
         try {
           return String(check(this.getValue(), hookCtx) || '');
         } catch (e) {
@@ -673,7 +677,7 @@ export default async function decorate(block) {
         return;
       }
       if (!(sample ? sampleUser && sampleUser !== 'signed-out' : signedIn)) {
-        b.setStatus(inherited(top, 'Sign-in Message') || 'Sign in to send this.');
+        b.setStatus(inherited(top, 'Sign-in Message') || msg('sign-in-send'));
         return;
       }
       let payload = {};
@@ -692,19 +696,19 @@ export default async function decorate(block) {
             body: JSON.stringify(payload),
           });
         callHook(brand, 'afterSubmit', { ok: r.ok, status: r.status, json: r.json }, hookCtx);
-        if (r.status === 401) throw new Error(inherited(top, 'Sign-in Message') || 'Sign in to send this.');
+        if (r.status === 401) throw new Error(inherited(top, 'Sign-in Message') || msg('sign-in-send'));
         if (!r.ok) {
           const mapped = parseEqualsMap(row['Error Map']).find(({ key }) => key === String(r.json?.errorCode));
           throw new Error(mapped?.value || '');
         }
-        b.setStatus(`${b.successTitle || 'Sent'}${sample ? ' (sample API: kept in this browser)' : ''}`);
+        b.setStatus(`${b.successTitle || msg('sent')}${sample ? ' (sample API: kept in this browser)' : ''}`);
         if (sample) b.showSent?.(payload); // what this button sent (never shown for a real API)
         // cleared fields start over: no messages until they are edited or sent again
         if (act.clear) {
           scope.forEach((c) => { c.setValue(null); edited.delete(c); c.el.classList.add('is-fresh'); });
         }
       } catch (err) {
-        b.setStatus(err.message || text(row['Default Error Message']) || 'Something went wrong. Please try again.', true);
+        b.setStatus(err.message || text(row['Default Error Message']) || msg('save-failed'), true);
       } finally {
         b.button.disabled = false;
       }
@@ -779,7 +783,7 @@ export default async function decorate(block) {
         return;
       }
       if (!signedIn) {
-        button?.setStatus(inherited(top, 'Sign-in Message') || 'Sign in to save your changes.');
+        button?.setStatus(inherited(top, 'Sign-in Message') || msg('sign-in-save'));
         return;
       }
       if (!submitEndpoint) return;
@@ -821,7 +825,7 @@ export default async function decorate(block) {
           });
         if (r.status === 401) {
           signedIn = false;
-          throw new Error(inherited(top, 'Sign-in Message') || 'Sign in to save your changes.');
+          throw new Error(inherited(top, 'Sign-in Message') || msg('sign-in-save'));
         }
         callHook(brand, 'afterSubmit', { ok: r.ok, status: r.status, json: r.json }, hookCtx);
         if (!r.ok) {
@@ -831,7 +835,7 @@ export default async function decorate(block) {
         initial = new Map(components.map((c) => [c, snapshot(c)]));
         wizards.forEach((w) => w.done());
         dirty = false;
-        button?.setStatus(`${button.successTitle || 'Saved'}${sample ? ' (sample API: kept in this browser)' : ''}`);
+        button?.setStatus(`${button.successTitle || msg('saved')}${sample ? ' (sample API: kept in this browser)' : ''}`);
         if (sample) button?.showSent?.(payload); // what the form sent (never shown for a real API)
         if (nextPage) continueToNext();
         else if (text(row['Redirect URL'])) window.location.href = text(row['Redirect URL']);
@@ -841,7 +845,7 @@ export default async function decorate(block) {
           components.forEach((c) => c.setValue(null));
         }
       } catch (err) {
-        button?.setStatus(err.message || text(row['Default Error Message']) || 'Something went wrong. Please try again.', true);
+        button?.setStatus(err.message || text(row['Default Error Message']) || msg('save-failed'), true);
       } finally {
         setButtons();
       }
@@ -853,13 +857,13 @@ export default async function decorate(block) {
     const badge = document.createElement('p');
     badge.className = 'fc-persona';
     badge.setAttribute('role', 'status');
-    badge.textContent = `Previewing as: ${persona.label}. Nothing is sent.`;
+    badge.textContent = msg('previewing-as', { name: persona.label });
     block.prepend(badge);
   } else if (visitor?.error && usesVisitor) {
     const p = document.createElement('p');
     p.className = 'fc-visitor-error';
     p.setAttribute('role', 'status');
-    p.textContent = 'We couldn\'t load your details just now, so some parts of this form may be missing. Please try again later.';
+    p.textContent = msg('load-failed');
     block.prepend(p);
   }
 
@@ -868,10 +872,10 @@ export default async function decorate(block) {
     const top = tops[0];
     notice.hidden = false;
     const p = document.createElement('p');
-    p.textContent = inherited(top, 'Sign-in Message') || 'Sign in to view and update your details.';
+    p.textContent = inherited(top, 'Sign-in Message') || msg('sign-in-view');
     if (notice.dataset.mode === 'preview') {
       const strong = document.createElement('strong');
-      strong.textContent = 'Preview — sample data. ';
+      strong.textContent = msg('preview-sample');
       p.prepend(strong);
     }
     notice.append(p);
@@ -879,7 +883,7 @@ export default async function decorate(block) {
       const a = document.createElement('a');
       a.href = url;
       a.className = 'fc-signin';
-      a.textContent = 'Sign in';
+      a.textContent = msg('sign-in');
       notice.append(a);
     });
   }

@@ -12,6 +12,7 @@ import {
   fieldFrame, isTrue, loadComponentCSS, makeCondition, normaliseOptions, parseOptions, text,
   uniqueId,
 } from '../form-utils.js';
+import { msg } from '../messages.js';
 
 export default async function create(row, ctx) {
   loadComponentCSS('form-options');
@@ -66,7 +67,7 @@ export default async function create(row, ctx) {
     toggle.className = 'fc-collapse';
     toggle.setAttribute('aria-expanded', 'false');
     toggle.setAttribute('aria-controls', list.id);
-    toggle.setAttribute('aria-label', `Show options for ${label}`);
+    toggle.setAttribute('aria-label', msg('show-options', { label }));
     toggle.addEventListener('click', () => {
       const collapsed = el.classList.toggle('is-collapsed');
       toggle.setAttribute('aria-expanded', String(!collapsed));
@@ -108,13 +109,13 @@ export default async function create(row, ctx) {
       if (this.readonly || el.hidden || !required) return '';
       const v = this.getValue();
       const empty = multiple ? !v.length : !v;
-      return empty ? (text(row['Required Message']) || 'Please select an option') : '';
+      return empty ? (text(row['Required Message']) || msg('select-required')) : '';
     },
     validate() {
-      const msg = this.message();
-      controls.forEach((c, i) => c.setCustomValidity(i === 0 ? msg : ''));
-      frame.error.textContent = msg;
-      return !msg;
+      const problem = this.message();
+      controls.forEach((c, i) => c.setCustomValidity(i === 0 ? problem : ''));
+      frame.error.textContent = problem;
+      return !problem;
     },
   };
 }
